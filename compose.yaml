@@ -17,6 +17,8 @@ services:
     build: ./backend
     environment:
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-local-development-only-not-for-production}
+      KAZY_SEED_DEMO: ${KAZY_SEED_DEMO:-0}
+      KAZY_DEMO_PASSWORD: ${KAZY_DEMO_PASSWORD:-}
       KAZY_SIGNUP_ENABLED: ${KAZY_SIGNUP_ENABLED:-1}
       KAZY_SMS_BACKEND: ${KAZY_SMS_BACKEND:-disabled}
       KAZY_DEV_OTP: ${KAZY_DEV_OTP:-0}
@@ -36,7 +38,28 @@ services:
       db:
         condition: service_healthy
     ports:
-      - "127.0.0.1:8000:8000"
-    command: ["sh", "-c", "python manage.py migrate && python manage.py runserver 0.0.0.0:8000"]
+      - "127.0.0.1:${KAZY_API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/ready', timeout=3).close()"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+  web:
+    build:
+      context: ./mobile-app
+      target: web
+    depends_on:
+      api:
+        condition: service_healthy
+        restart: true
+    ports:
+      - "127.0.0.1:${KAZY_WEB_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/ && wget -q -O /dev/null http://127.0.0.1:8080/api/v1/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
 volumes:
   kazy_pgdata:

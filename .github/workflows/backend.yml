@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Start development stack
-        run: docker compose up --build -d
+        run: docker compose up --build -d --wait --wait-timeout 180 api
       - name: Verify API and PostgreSQL
         run: |
           set -eu

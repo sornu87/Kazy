@@ -1,0 +1,19 @@
+"""Static checks for safe default local Compose design. Real validation runs in CI."""
+from pathlib import Path
+import yaml
+root = Path(__file__).resolve().parents[1]
+c = yaml.safe_load((root / "compose.yaml").read_text())
+services = c["services"]
+assert set(services) == {"db", "api", "web"}
+assert "ports" not in services["db"]
+for name in ["api", "web"]:
+    assert all(str(p).startswith("127.0.0.1:") for p in services[name]["ports"])
+    assert "healthcheck" in services[name]
+assert services["api"]["depends_on"]["db"]["condition"] == "service_healthy"
+assert services["web"]["depends_on"]["api"]["condition"] == "service_healthy"
+assert "kazy_pgdata:/var/lib/postgresql/data" in services["db"]["volumes"]
+assert services["api"]["environment"]["KAZY_SMS_BACKEND"] == "${KAZY_SMS_BACKEND:-disabled}"
+assert services["api"]["environment"]["KAZY_DEV_OTP"] == "${KAZY_DEV_OTP:-0}"
+assert services["api"]["environment"]["KAZY_SEED_DEMO"] == "${KAZY_SEED_DEMO:-0}"
+assert "EXPO_PUBLIC_API_URL=/api/v1" in (root / "mobile-app/Dockerfile").read_text()
+print("PASS: loopback bindings, persistent volume, readiness, explicit sandbox and same-origin web build.")
