@@ -2,7 +2,7 @@
 
 ## Fluxo
 
-- Push em `develop` (ou, temporariamente, `feature/ghcr-local-sync`) testa a integração, a recuperação, o desempenho e a auditoria de dependências antes de publicar Development.
+- Push em `develop` testa a integração, a recuperação, o desempenho e a auditoria de dependências antes de publicar Development.
 - Push em `staging` exige os mesmos controlos; ambos os canais falham fechados. A auditoria do Sprint 6 identificou vulnerabilidades; o PR #11 actualiza as dependências e mantém a auditoria Python e npm, além de auditar as versões realmente instaladas na imagem API antes de actualizar o ponteiro.
 - As imagens Linux amd64 da API/worker e do frontend/admin são publicadas em `ghcr.io/sornu87/kazy-api` e `ghcr.io/sornu87/kazy-web`, etiquetadas por commit. O workflow testa as imagens por digest, depois publica `kazy-release:development` ou `kazy-release:staging` com ambos os digests. O agente nunca executa a imagem do manifesto, apenas lê o JSON.
 - Não há runner privilegiado, webhook público ou porta Docker exposta. O Windows consulta o GHCR a cada 5 minutos se o utilizador estiver autenticado e o Docker Desktop estiver activo. Os canais não são produção.
@@ -54,10 +54,12 @@ powershell -File scripts/install-ghcr-sync.ps1
 
 ## Promoção e segurança
 
-Criar/proteger as branches `develop` e `staging` após revisão dos PRs anteriores. Promover por PR de develop para staging, incluindo a correção das vulnerabilidades e checks aprovados. Restringir quem pode escrever nestas branches e alterar os workflows (uma imagem publicada pode executar código local no container). A branch transitória de bootstrap deve deixar de publicar quando develop assumir. Os testes de CI descartam somente os seus próprios volumes. A publicação de Development é para ambiente local sandbox, não constitui aprovação de segurança. Tanto Development como Staging permanecem inalterados se a auditoria falhar. O workflow PR testa sem publicar; só pushes nas branches permitidas publicam. O ponteiro é lido novamente do GHCR e comparado com os digests e o commit publicados. Packages não devem ser tornados públicos.
+Criar/proteger as branches `develop` e `staging` após revisão dos PRs anteriores. Promover por PR de develop para staging, incluindo a correção das vulnerabilidades e checks aprovados. Restringir quem pode escrever nestas branches e alterar os workflows (uma imagem publicada pode executar código local no container). A branch do PR publica exclusivamente o canal de ensaio `preview-pr11`; os agentes locais aceitam apenas Development/Staging. Os testes de CI descartam somente os seus próprios volumes. A publicação de Development é para ambiente local sandbox, não constitui aprovação de segurança. Tanto Development como Staging permanecem inalterados se a auditoria falhar. O workflow PR testa sem publicar; só pushes nas branches permitidas publicam. O ponteiro é lido novamente do GHCR e comparado com os digests e o commit publicados. Packages não devem ser tornados públicos.
 
 A sincronização não instala Docker nem liga o computador quando está desligado. Não altera a configuração local nem actualiza automaticamente a topologia Compose. API e web são publicados para x64; ARM64 requer build e testes adicionais.
 
 ## Correcção PR #11
 
 A primeira execução falhou porque o Compose construiu imagens API/worker independentes. O ensaio CI cria um worker legado inequivocamente distinto, executa uma versão candidata com API/worker comuns, injecta uma falha pós-arranque e confirma o rollback das três imagens originais, os dados restaurados, os dados de quarentena e o mesmo container PostgreSQL. A auditoria Python exigiu cryptography >=50.0.0 e DRF >=3.18.2; actualizaram-se para versões corrigidas. A auditoria npm também foi mantida, com overrides transitivos dirigidos e Node 22+ para desenvolvimento móvel.
+
+Para instalações ZIP legadas sem worker, ver [plano de adopção segura](21-adopcao-zip.md). O canal do PR nunca muda os dois canais permanentes.

@@ -116,3 +116,52 @@ class SyncTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,"checksum"):
                 a.restore({"backup":{"file":path.name,"bytes":8,"sha256":"0"*64},"token":"a"*16})
             a.db.assert_not_called()
+
+
+    def test_zip_baseline_without_worker_is_explicit_and_exact(self):
+        with tempfile.TemporaryDirectory() as root:
+            a=sync.Agent("development","kazy-ci-zip",pathlib.Path(root),adopt_legacy=True)
+            ids={"api":"sha256:"+"a"*64,"web":"sha256:"+"b"*64}
+            self.assertEqual(a.topology({"image_ids":ids}),("web","api"))
+            a.running_ids=MagicMock(return_value=ids)
+            a.dc=MagicMock(return_value="")
+            tags={}
+            def docker(*args,**kwargs):
+                if args[1:3]==("image","tag"):
+                    tags[args[4]]=args[3]
+                elif args[1:3]==("image","inspect"):
+                    return tags[args[-1]]
+                else:
+                    raise AssertionError(args)
+            a.run=MagicMock(side_effect=docker)
+            old=a.baseline()
+            self.assertNotIn("worker",old)
+            self.assertEqual(a.expected_ids(old),ids)
+            self.assertEqual(a.topology(old),("web","api"))
+            self.assertEqual(a.current_topology(),("web","api"))
+
+    def test_legacy_rollback_removes_only_introduced_worker(self):
+        with tempfile.TemporaryDirectory() as root:
+            a=self.agent(root)
+            old={"api":"local-api","web":"local-web","commit":"old",
+                 "image_ids":{"api":"sha256:"+"a"*64,"web":"sha256:"+"b"*64}}
+            a.state["pending"]={"old":old,"candidate":{"commit":"bad"},"backup":a.backup.return_value,"token":"a"*16}
+            a.dc.return_value="existing-fixture-container"
+            a.rollback()
+            self.assertIn(call("rm","-f","worker"),a.dc.call_args_list)
+            self.assertEqual(a.state["current"],old)
+            a.start.assert_called_once_with(old)
+            self.assertNotIn(call("rm","-f","db"),a.dc.call_args_list)
+
+    def test_legacy_mode_rejected_in_staging(self):
+        with tempfile.TemporaryDirectory() as root:
+            with self.assertRaisesRegex(ValueError,"only supported"):
+                sync.Agent("staging","kazy-staging",pathlib.Path(root),adopt_legacy=True)
+            with self.assertRaisesRegex(ValueError,"own .env"):
+                sync.Agent("staging","kazy-staging",pathlib.Path(root),env_file="original.env")
+
+    def test_preview_manifest_not_accepted_by_development(self):
+        data=dict(release(),channel="preview-pr11")
+        with self.assertRaisesRegex(ValueError,"channel"):
+            sync.validate_release(data,"development")
+        self.assertEqual(sync.validate_release(data,"preview-pr11")["commit"],data["commit"])

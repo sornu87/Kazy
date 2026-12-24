@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [ValidateSet("Install","Remove","Status")][string]$Action = "Install",
-    [string]$DevelopmentProject = "kazy"
+    [string]$DevelopmentProject = "kazy",
+    [string]$DevelopmentEnvFile
 )
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
@@ -10,6 +11,9 @@ if ($DevelopmentProject -notmatch '^[a-z0-9][a-z0-9_-]*$' -or $DevelopmentProjec
     throw "Invalid development project; verify docker compose ls."
 }
 $names = @("Kazy-GHCR-Development", "Kazy-GHCR-Staging")
+if ($DevelopmentEnvFile) {
+    $DevelopmentEnvFile = (Resolve-Path -LiteralPath $DevelopmentEnvFile).Path
+}
 if ($Action -eq "Remove") {
     foreach ($name in $names) { Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue }
     return
@@ -28,13 +32,20 @@ $principal = New-ScheduledTaskPrincipal -UserId $account -LogonType Interactive 
 $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 2) -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 # Preflight both environments before registering either job.
 foreach ($entry in @(@("development",$DevelopmentProject),@("staging","kazy-staging"))) {
-    & $python (Join-Path $root "scripts/sync-ghcr.py") --channel $entry[0] --project $entry[1] --status
+    $agentArgs = @("--channel", $entry[0], "--project", $entry[1], "--status")
+    if ($entry[0] -eq "development" -and $DevelopmentEnvFile) {
+        $agentArgs += @("--env-file", $DevelopmentEnvFile)
+    }
+    & $python (Join-Path $root "scripts/sync-ghcr.py") @agentArgs
     if ($LASTEXITCODE -ne 0) { throw "Start and validate the existing $($entry[0]) stack first." }
 }
 foreach ($entry in @(@("development",$DevelopmentProject,$names[0]),@("staging","kazy-staging",$names[1]))) {
     $channel,$project,$name = $entry
     $runner = Join-Path $root "scripts/run-ghcr-sync.ps1"
     $arguments = "-NoProfile -NonInteractive -File `"$runner`" -Python `"$python`" -Channel $channel -Project $project"
+    if ($channel -eq "development" -and $DevelopmentEnvFile) {
+        $arguments += " -EnvFile `"$DevelopmentEnvFile`""
+    }
     $taskAction = New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe") -Argument $arguments -WorkingDirectory $root
     # Repeating indefinite trigger, plus a trigger at interactive login.
     $poll = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5)
