@@ -1,0 +1,35 @@
+# Kazy — Plataforma de serviços domésticos
+
+**Baseline v0.1.0 | 24-12-2026 | proposta de desenvolvimento, não é uma aplicação operacional.**
+
+Kazy liga clientes a profissionais de serviços domésticos em Moçambique. O piloto proposto cobre Maputo, com app Android/iOS, API central e portal operacional.
+
+## Começar
+1. Ler [PRD](docs/01-PRD.md), [SRS](docs/02-SRS.md) e [decisões pendentes](docs/10-decisoes.md).
+2. Validar a [arquitectura](docs/03-arquitectura.md), [modelo de dados](docs/04-dados.md) e [API](contracts/openapi.json).
+3. Rever [fluxo de reservas](docs/05-regras-negocio.md), [segurança](docs/06-seguranca.md), [testes](docs/07-testes.md) e [operação](docs/08-operacao.md).
+4. Executar `python3 scripts/validate.py` (não necessita de dependências externas).
+5. Priorizar [backlog](docs/backlog.csv) e começar pelo épico E00.
+
+## Design aprovado
+- [Figma — 20 telas](https://www.figma.com/design/htDkbCa75EnILVqFWuBaZy?node-id=27-130)
+- [Fluxo cliente](https://www.figma.com/proto/htDkbCa75EnILVqFWuBaZy?node-id=25-130)
+- [Fluxo profissional](https://www.figma.com/proto/htDkbCa75EnILVqFWuBaZy?node-id=25-178)
+- [Matriz de rastreabilidade](docs/09-rastreabilidade.md)
+
+## Organização
+```
+mobile-app/       React Native + Expo (a implementar)
+backend/          Django REST Framework (a implementar)
+admin-portal/     React (a implementar)
+infrastructure/   IaC e ambientes (a implementar)
+contracts/        OpenAPI e modelo lógico SQL
+docs/             PRD, SRS, ADR, backlog, testes e operação
+tests/            especificação de testes
+scripts/          validação documental
+.github/          CI e modelos de issues/PR
+```
+
+Nenhuma conta, credencial, dados pessoais reais, integração financeira ou publicação está configurada. O código funcional será implementado nos sprints seguintes. O repositório deverá ser privado; o responsável do produto aprova mudanças de escopo e decisões comerciais.
+
+[Contribuir](CONTRIBUTING.md) · [Segurança](SECURITY.md) · [Changelog](CHANGELOG.md)
