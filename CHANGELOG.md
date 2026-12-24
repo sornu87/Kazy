@@ -8,3 +8,6 @@
 
 ## Sprint 5
 - Portal administrativo responsivo, gestão de clientes, verificação de profissionais, reservas, pagamentos, levantamentos, reconciliação, relatórios CSV e permissões por função.
+
+## Sprint 6
+- Inbox, outbox push Expo/sandbox, avaliações, reclamações, monitorização, staging isolado, backup/restauro e testes de segurança/desempenho.

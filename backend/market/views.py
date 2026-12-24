@@ -8,6 +8,7 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from . import finance as f
+from .notifications import notify
 from .models import Profile, Category, Service, Provider, Address, Quote, Booking, BookingEvent, Message
 from .serializers import QuoteInput, BookingInput, AddressSerializer, MessageInput
 
@@ -105,6 +106,7 @@ def bookings(request):
         b=Booking.objects.create(client=request.user,provider=p,quote=q,address=addr.text,notes=d["notes"],starts_at=start,ends_at=end,method=d["method"],idempotency_key=key)
         BookingEvent.objects.create(booking=b,actor=request.user,status=b.status)
         if b.method in ("mpesa","emola"):f.start_payment(b)
+        notify(p.user_id,"booking_requested",b.pk)
         return Response(booking_data(b,request.user),status=201)
 @api_view(["GET"])
 def booking_detail(request,pk):
@@ -127,6 +129,7 @@ def action(request,pk,operation):
         b.status=target;b.save(update_fields=["status"])
         f.on_booking_transition(b,target)
         BookingEvent.objects.create(booking=b,actor=request.user,status=target)
+        notify(b.client_id if request.user.pk==p.user_id else p.user_id,"booking_updated",b.pk)
         return Response(booking_data(b,request.user))
 @api_view(["GET","POST"])
 def messages(request,pk):
@@ -134,6 +137,8 @@ def messages(request,pk):
     if b.status not in ["CONFIRMED","IN_PROGRESS","COMPLETED"]: raise PermissionDenied("Mensagens após confirmação.")
     if request.method=="POST":
         s=MessageInput(data=request.data);s.is_valid(raise_exception=True)
-        m=s.save(booking=b,sender=request.user)
+        with transaction.atomic():
+            m=s.save(booking=b,sender=request.user)
+            notify(b.provider.user_id if b.client_id==request.user.pk else b.client_id,"message_received",b.pk)
         return Response({"id":m.id,"body":m.body,"sender":m.sender_id,"created_at":m.created_at},status=201)
     return Response(list(Message.objects.filter(booking=b).order_by("-id").values("id","body","sender","created_at")[:100])[::-1])

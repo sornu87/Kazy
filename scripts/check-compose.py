@@ -4,7 +4,7 @@ import yaml
 root = Path(__file__).resolve().parents[1]
 c = yaml.safe_load((root / "compose.yaml").read_text())
 services = c["services"]
-assert set(services) == {"db", "api", "web"}
+assert set(services) == {"db", "api", "web", "worker"}
 assert "ports" not in services["db"]
 for name in ["api", "web"]:
     assert all(str(p).startswith("127.0.0.1:") for p in services[name]["ports"])
@@ -21,3 +21,10 @@ assert services["web"]["build"]["dockerfile"] == "mobile-app/Dockerfile"
 assert "Content-Security-Policy" in (root / "mobile-app/nginx.conf").read_text()
 assert "admin-portal/index.html" in (root / "mobile-app/Dockerfile").read_text()
 print("PASS: loopback bindings, persistent volume, readiness, explicit sandbox and same-origin web build.")
+stage = yaml.safe_load((root / "compose.staging.yaml").read_text())["services"]
+for name in ("api","worker"):
+    assert stage[name]["environment"]["DJANGO_DEBUG"] == "0"
+    assert stage[name]["environment"]["KAZY_PUSH_MODE"] == "sandbox"
+    assert stage[name]["environment"]["KAZY_ENV"] == "staging"
+assert services["worker"]["depends_on"]["api"]["condition"] == "service_healthy"
+print("PASS: worker and loopback-only staging overrides.")

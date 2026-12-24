@@ -10,7 +10,7 @@ class Command(BaseCommand):
     @transaction.atomic
     def handle(self,*args,**kwargs):
         password=os.environ.get("KAZY_DEMO_PASSWORD","")
-        if not settings.DEBUG or len(password)<8: raise CommandError("Development only; set KAZY_DEMO_PASSWORD (>=8 characters).")
+        if not (settings.DEBUG or settings.KAZY_STAGING) or len(password)<8: raise CommandError("Development only; set KAZY_DEMO_PASSWORD (>=8 characters).")
         rows=[("clean","Limpeza","catClean","Limpeza doméstica",450),("laundry","Lavandaria","catLaundry","Lavagem e engomadoria",300),("garden","Jardinagem","catGarden","Manutenção de jardim",400),("plumb","Canalização","catPlumb","Reparação de canalização",650),("electric","Electricidade","catElectric","Reparação eléctrica",650),("paint","Pintura","catPaint","Pintura doméstica",500)]
         for key,name,image,svc,rate in rows:
             c,_=Category.objects.update_or_create(id=key,defaults={"name":name,"image":image})

@@ -4,6 +4,8 @@ from . import identity as i
 from . import verification as k
 from . import finance_views as m
 from . import portal as a
+from . import engagement as e
+from . import monitoring as o
 urlpatterns=[
     path("auth/otp/request",i.otp_request),path("auth/otp/verify",i.otp_verify),path("auth/refresh",i.refresh),path("auth/logout",i.logout),
     path("me",i.me),path("me/verification",k.status),path("me/documents",k.upload),path("me/verification/submit",k.submit),
@@ -26,3 +28,14 @@ urlpatterns += [
     path("portal/payments",a.payments),path("portal/payouts",a.payouts),
     path("portal/report",a.report),path("portal/audit",a.audit_events),
 ]
+
+urlpatterns += [
+    path("bookings/<uuid:pk>/review",e.review),path("bookings/<uuid:pk>/complaints",e.complaints),
+    path("providers/<slug:pk>/reviews",e.provider_reviews),path("me/complaints",e.my_complaints),
+    path("portal/monitoring",o.metrics),path("portal/complaints",e.portal_complaints),path("portal/complaints/<uuid:pk>",e.portal_complaint),
+    path("me/notifications",e.inbox),path("me/notifications/read-all",e.read_all),
+    path("me/notifications/<uuid:pk>/read",e.read_notification),path("me/push-devices",e.devices),
+]
+# Specific routes must precede the generic booking operation.
+generic=next(p for p in urlpatterns if str(p.pattern)=="bookings/<uuid:pk>/<slug:operation>")
+urlpatterns.remove(generic);urlpatterns.append(generic)

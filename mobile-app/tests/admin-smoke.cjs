@@ -26,6 +26,8 @@ const base=process.env.WEB_URL||'http://127.0.0.1:8080';
   await nav('Profissionais');await page.getByText('Albertina M.',{exact:true}).waitFor();
   await nav('Reservas');await button('Detalhes').first().click();await heading('Reserva').waitFor();await button('Fechar').click();
   await nav('Pagamentos');await page.getByText('Conciliado',{exact:true}).waitFor();
+  await nav('Reclamações');await button('Iniciar análise').first().click();await page.getByLabel('Nota obrigatória').fill('Análise fictícia');await confirm();await button('Resolver').first().click();await page.getByLabel('Nota obrigatória').fill('Resolvida no teste');await confirm();await page.getByRole('table').getByText('Resolvida',{exact:true}).waitFor();
+  await nav('Monitorização');await page.getByText('Pedidos HTTP',{exact:true}).waitFor();
   await nav('Levantamentos');await button('Aprovar').first().click();await confirm();await page.getByText('1/2',{exact:true}).waitFor();
   assert.equal(await button('Simular envio').count(),0);
   await button('Sair').click();await login('840000092');

@@ -11,7 +11,7 @@ class SmsUnavailable(Exception):
 
 def send_code(phone, code):
     if settings.KAZY_SMS_BACKEND=="development":
-        if not settings.DEBUG or not settings.KAZY_DEV_OTP:
+        if not settings.KAZY_DEV_OTP:
             raise SmsUnavailable()
         return
     if settings.KAZY_SMS_BACKEND!="twilio":
