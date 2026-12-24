@@ -113,7 +113,7 @@ jobs:
           import json, os, pathlib
           pathlib.Path('ci-rehearsal.yaml').write_text(json.dumps({
               'services': {s: {'labels': {'org.kazy.ci.rehearsal': os.environ['GITHUB_RUN_ID']},
-                               **({'environment': {'KAZY_PUSH_MODE': 'disabled', 'KAZY_SMS_BACKEND': 'development', 'KAZY_DEV_OTP': '0', 'KAZY_SIGNUP_ENABLED': '0'}} if s in ('api','worker') else {})}
+                               **({'environment': {'KAZY_PUSH_MODE': 'disabled', 'KAZY_SMS_BACKEND': 'development', 'KAZY_DEV_OTP': '0', 'KAZY_SIGNUP_ENABLED': '0', 'KAZY_SEED_DEMO': '0'}} if s in ('api','worker') else {})}
                            for s in ('db','api','worker','web')},
               'networks': {'default': {'internal': True}}
           }))
