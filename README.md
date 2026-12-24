@@ -64,3 +64,7 @@ Aceda a [http://localhost:8080/admin/](http://localhost:8080/admin/) após recon
 ## Sprint 6 — Fiabilidade e engagement
 
 Notificações, avaliações, reclamações, monitorização, backups com restore de teste e staging local isolado. Ver [Sprint 6](docs/19-sprint-6.md) e [APIs](contracts/sprint6-api.md). Sem entrega push ou pagamentos reais por defeito.
+
+## Sincronização automática Docker/GHCR
+
+Consulte [20-ghcr-local-sync.md](docs/20-ghcr-local-sync.md) para canais, instalação Windows, backups e rollback.

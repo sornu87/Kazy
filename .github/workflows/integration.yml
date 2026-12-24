@@ -5,10 +5,11 @@ on:
   pull_request:
     paths: ['backend/**','mobile-app/**','admin-portal/**','.dockerignore','compose.yaml','scripts/**','.github/workflows/integration.yml']
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 concurrency:
-  group: docker-integration-${{ github.ref }}
+  group: docker-integration-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   integration:

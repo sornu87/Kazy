@@ -1,0 +1,11 @@
+# Overlay for the local pull agent. Never build from the checkout in this mode.
+services:
+  api:
+    image: ${KAZY_API_IMAGE:?Release API image required}
+    pull_policy: never
+  worker:
+    image: ${KAZY_API_IMAGE:?Release API image required}
+    pull_policy: never
+  web:
+    image: ${KAZY_WEB_IMAGE:?Release web image required}
+    pull_policy: never
