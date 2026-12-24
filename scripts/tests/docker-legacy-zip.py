@@ -8,6 +8,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import textwrap
 from unittest.mock import patch
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -45,7 +46,7 @@ def mount(agent):
     return db,next(m["Name"] for m in mounts if m["Destination"]=="/var/lib/postgresql/data")
 
 def django(agent, code):
-    agent.dc("exec","-T","api","python","manage.py","shell","-c",code)
+    agent.dc("exec","-T","api","python","manage.py","shell","-c",textwrap.dedent(code))
 
 def main():
     require_fixture()

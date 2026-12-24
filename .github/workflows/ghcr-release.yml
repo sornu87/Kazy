@@ -51,7 +51,8 @@ jobs:
           exit 1
       - name: Verify committed lock
         if: hashFiles('backend/requirements.lock') != ''
-        run: python -m pip install --only-binary=:all: --require-hashes -r backend/requirements.lock
+        run: |
+          python -m pip install --only-binary=:all: --require-hashes -r backend/requirements.lock
   security-gate:
     runs-on: ubuntu-latest
     timeout-minutes: 15
