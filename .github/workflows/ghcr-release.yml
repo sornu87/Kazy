@@ -49,8 +49,19 @@ jobs:
           PY
           echo 'Review and commit the candidate lock; publishing remains blocked.'
           exit 1
-      - name: Hold publication until the reviewed musl lock is committed
-        run: test -s backend/requirements-alpine.lock
+      - name: Verify both platform locks are reviewed and version-equivalent
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          def lock(path):
+              lines=[l for l in Path(path).read_text().splitlines() if l.strip() and not l.startswith("#")]
+              assert lines and all(re.fullmatch(r"[a-z0-9-]+==[A-Za-z0-9.!+_-]+ --hash=sha256:[a-f0-9]{64}", l) for l in lines)
+              result=dict(l.split(" --hash=",1)[0].split("==",1) for l in lines)
+              assert len(result)==len(lines), "duplicate package"
+              return result
+          assert lock("backend/requirements.lock")==lock("backend/requirements-alpine.lock")
+          PY
       - name: Verify committed lock
         if: hashFiles('backend/requirements.lock') != ''
         run: |
@@ -206,6 +217,7 @@ jobs:
           tags: ${{ steps.names.outputs.base }}-web:sha-${{ github.sha }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
       - name: Scan api image by immutable digest
+        id: scan_api
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
         with:
           image-ref: ${{ steps.names.outputs.base }}-api@${{ steps.api.outputs.digest }}
@@ -215,6 +227,7 @@ jobs:
           scanners: vuln,secret
           ignore-unfixed: false
       - name: Scan web image by immutable digest
+        id: scan_web
         if: ${{ !cancelled() && steps.api.outcome == 'success' && steps.web.outcome == 'success' }}
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
         with:
@@ -224,19 +237,8 @@ jobs:
           exit-code: '1'
           scanners: vuln,secret
           ignore-unfixed: false
-      - name: Attest API image
-        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
-        with:
-          subject-name: ${{ steps.names.outputs.base }}-api
-          subject-digest: ${{ steps.api.outputs.digest }}
-          push-to-registry: true
-      - name: Attest web image
-        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
-        with:
-          subject-name: ${{ steps.names.outputs.base }}-web
-          subject-digest: ${{ steps.web.outputs.digest }}
-          push-to-registry: true
       - name: Verify the exact published images before updating channel
+        id: verify_published
         env:
           KAZY_API_IMAGE: ${{ steps.names.outputs.base }}-api@${{ steps.api.outputs.digest }}
           KAZY_WEB_IMAGE: ${{ steps.names.outputs.base }}-web@${{ steps.web.outputs.digest }}
@@ -252,12 +254,26 @@ jobs:
           curl -fsS http://127.0.0.1:8080/admin/ >/dev/null
           docker compose -f compose.yaml -f compose.ghcr.yaml exec -T api python manage.py test tests
       - name: Check dependencies of the actual API image
+        id: audit_actual
         env:
           KAZY_API_IMAGE: ${{ steps.names.outputs.base }}-api@${{ steps.api.outputs.digest }}
         run: |
           docker run --rm --entrypoint python "$KAZY_API_IMAGE" -m pip list --format freeze > /tmp/kazy-api-requirements.txt
           python -m pip install pip-audit==2.10.1
           python -m pip_audit -r /tmp/kazy-api-requirements.txt --no-deps
+      - name: Attest API image
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-name: ${{ steps.names.outputs.base }}-api
+          subject-digest: ${{ steps.api.outputs.digest }}
+          push-to-registry: true
+      - name: Attest web image
+        if: ${{ !cancelled() && steps.scan_api.outcome == 'success' && steps.scan_web.outcome == 'success' && steps.verify_published.outcome == 'success' && steps.audit_actual.outcome == 'success' }}
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-name: ${{ steps.names.outputs.base }}-web
+          subject-digest: ${{ steps.web.outputs.digest }}
+          push-to-registry: true
       - name: Build immutable release candidate (not channel)
         id: pointer
         env:

@@ -1,6 +1,7 @@
 **
 !requirements.txt
 !requirements.lock
+!requirements-alpine.lock
 !manage.py
 !entrypoint.sh
 !kazy/
