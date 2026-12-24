@@ -42,3 +42,6 @@ Consultar [Mobile Expo](mobile-app/README.md) e [documentação do incremento](d
 
 ## Sprint 2 — frontend ligado à API
 Consulte [guia Sprint 2](docs/14-sprint-2.md) e [contrato implementado](contracts/sprint2-api.md) para configurar Expo, Django REST Framework e PostgreSQL localmente. Desenvolvimento com dados fictícios, sem pagamentos reais.
+
+## Sprint 3 — identidade e segurança
+[Guia Sprint 3](docs/15-sprint-3.md) e [contrato API](contracts/sprint3-api.md). OTP via adaptador SMS (Twilio configurável, demonstração opt-in), sessões rotativas, RBAC, verificação documental manual privada e auditoria. Não utilizar dados reais no ambiente de desenvolvimento.

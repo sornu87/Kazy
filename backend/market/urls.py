@@ -1,8 +1,11 @@
 from django.urls import path
 from . import views as v
+from . import identity as i
+from . import verification as k
 urlpatterns=[
-    path("auth/register",v.register),path("auth/login",v.login),path("auth/logout",v.logout),
-    path("me",v.me),path("addresses",v.addresses),path("categories",v.categories),path("services",v.services),
+    path("auth/otp/request",i.otp_request),path("auth/otp/verify",i.otp_verify),path("auth/refresh",i.refresh),path("auth/logout",i.logout),
+    path("me",i.me),path("me/verification",k.status),path("me/documents",k.upload),path("me/verification/submit",k.submit),
+    path("operations/verifications",k.queue),path("operations/providers/<slug:pk>/documents/<slug:kind>",k.document),path("operations/providers/<slug:pk>/<slug:decision>",k.decide),path("addresses",v.addresses),path("categories",v.categories),path("services",v.services),
     path("providers",v.providers),path("providers/<slug:pk>",v.provider_detail),path("me/availability",v.availability),
     path("quotes",v.quotes),path("bookings",v.bookings),path("bookings/<uuid:pk>",v.booking_detail),
     path("bookings/<uuid:pk>/messages",v.messages),path("bookings/<uuid:pk>/<slug:operation>",v.action),

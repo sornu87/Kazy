@@ -1,5 +1,6 @@
 from datetime import timedelta
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.core.management import call_command
 from django.test import override_settings
 from django.utils import timezone
@@ -7,7 +8,7 @@ from rest_framework.test import APITestCase
 from market.models import Booking, BookingEvent, Profile
 from unittest.mock import patch
 
-@override_settings(DEV_SIGNUP=True)
+@override_settings(DEBUG=True,KAZY_SIGNUP_ENABLED=True,KAZY_DEV_OTP=True,KAZY_SMS_BACKEND="development",KAZY_OTP_COOLDOWN=0)
 class MarketTests(APITestCase):
     @classmethod
     def setUpTestData(cls):
@@ -15,11 +16,14 @@ class MarketTests(APITestCase):
             call_command("seed_demo")
         u=get_user_model().objects.create_user(username="+258840000010",password="test-password-123",first_name="Other")
         Profile.objects.create(user=u,role="client")
+    def setUp(self):cache.clear()
     def login(self,number="+258840000001"):
         self.client.credentials()
-        r=self.client.post("/api/v1/auth/login",{"phone":number,"password":"test-password-123"},format="json")
+        ch=self.client.post("/api/v1/auth/otp/request",{"phone":number,"password":"test-password-123","purpose":"login"},format="json")
+        self.assertEqual(ch.status_code,202,ch.data)
+        r=self.client.post("/api/v1/auth/otp/verify",{"challenge_id":ch.data["challenge_id"],"code":ch.data["development_code"]},format="json")
         self.assertEqual(r.status_code,200,r.data)
-        self.client.credentials(HTTP_AUTHORIZATION="Token "+r.data["token"])
+        self.client.credentials(HTTP_AUTHORIZATION="Bearer "+r.data["access"])
         return r.data
     def create_inputs(self,provider="amelia",service="clean",hours=2):
         r=self.client.post("/api/v1/addresses",{"label":"Casa","text":"Morada fictícia"},format="json")
@@ -34,8 +38,12 @@ class MarketTests(APITestCase):
     def test_anonymous_denied(self):
         self.assertEqual(self.client.get("/api/v1/bookings").status_code,401)
     def test_registration_no_escalation(self):
-        r=self.client.post("/api/v1/auth/register",{"phone":"840000099","name":"Demo","password":"demo-password","code":"123456","consent":True,"role":"provider"},format="json")
-        self.assertEqual(r.status_code,201,r.data);self.assertEqual(r.data["user"]["role"],"client");self.assertFalse(r.data["user"]["verified"])
+        ch=self.client.post("/api/v1/auth/otp/request",{"phone":"840000099","purpose":"register"},format="json")
+        body={"challenge_id":ch.data["challenge_id"],"code":ch.data["development_code"],"name":"Demo","password":"demo-password","consent":True,"role":"operations"}
+        self.assertEqual(self.client.post("/api/v1/auth/otp/verify",body,format="json").status_code,400)
+        body["role"]="provider"
+        r=self.client.post("/api/v1/auth/otp/verify",body,format="json")
+        self.assertEqual(r.status_code,201,r.data);self.assertEqual(r.data["user"]["role"],"provider");self.assertTrue(r.data["user"]["verified"]);self.assertEqual(r.data["user"]["verification_status"],"PENDING")
     def test_catalog_and_filter(self):
         self.login();self.assertEqual(len(self.client.get("/api/v1/categories").data),6)
         self.assertEqual([x["id"] for x in self.client.get("/api/v1/providers?category=plumb").data],["mateus"])
