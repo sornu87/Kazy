@@ -45,3 +45,10 @@ Consulte [guia Sprint 2](docs/14-sprint-2.md) e [contrato implementado](contract
 
 ## Sprint 3 — identidade e segurança
 [Guia Sprint 3](docs/15-sprint-3.md) e [contrato API](contracts/sprint3-api.md). OTP via adaptador SMS (Twilio configurável, demonstração opt-in), sessões rotativas, RBAC, verificação documental manual privada e auditoria. Não utilizar dados reais no ambiente de desenvolvimento.
+
+## Run Kazy locally with Docker (Windows)
+Install Docker Desktop (Linux containers) and Git. On the Docker development branch, run:
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local.ps1 -Action Up -OpenBrowser
+```
+The full stack opens at **http://127.0.0.1:8080** (Expo Web, Nginx, Django, PostgreSQL). Local fictional OTP, generated secrets, one-time seed and persistent database. [Local operations and automated CI/CD guide](docs/16-local-docker-devops.md). No Node.js or Python required on the host.
