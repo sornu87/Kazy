@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "name": "Kazy",
+    "slug": "kazy",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": {"supportsTablet": true, "bundleIdentifier": "mz.kazy.app"},
+    "android": {"package": "mz.kazy.app", "edgeToEdgeEnabled": true},
+    "web": {"bundler": "metro"},
+    "newArchEnabled": true
+  }
+}

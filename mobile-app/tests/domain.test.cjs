@@ -1,0 +1,10 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+const D=require('../src/domain.cjs');
+test('20 approved screens, unique routes',()=>{assert.equal(D.ROUTES.length,20);assert.equal(new Set(D.ROUTES).size,20)});
+test('quote computes in minor MZN units',()=>assert.equal(D.quote(450,3).totalMinor,135000));
+test('invalid price/hours rejected',()=>{assert.throws(()=>D.quote(-5,3));assert.throws(()=>D.quote(450,1))});
+test('booking user and service validation, no real payment',()=>{const input={service:'Limpeza',rate:450,hours:3,date:'2027-01-14',time:'10:00',address:'Maputo',method:'mock'};const b=D.createBooking(input);assert.equal(b.status,'REQUESTED');assert.equal(b.paymentStatus,'SIMULATED');assert.throws(()=>D.createBooking({...input,address:''}));assert.throws(()=>D.createBooking({...input,method:'real'}));});
+test('client cannot confirm; provider valid flow',()=>{let b={status:'REQUESTED'};assert.throws(()=>D.transition(b,'CONFIRMED','client'));b=D.transition(b,'CONFIRMED','provider');b=D.transition(b,'IN_PROGRESS','provider');b=D.transition(b,'COMPLETED','provider');assert.equal(b.status,'COMPLETED');assert.throws(()=>D.transition(b,'CONFIRMED','provider'));});
+test('cancel and decline are terminal',()=>{assert.equal(D.transition({status:'REQUESTED'},'CANCELLED','client').status,'CANCELLED');assert.throws(()=>D.transition({status:'CANCELLED'},'CONFIRMED','provider'));assert.throws(()=>D.transition({status:'CONFIRMED'},'COMPLETED','provider'));});
+test('January 2027 calendar includes all days aligned to Friday',()=>{const s=D.slots(2027,0);assert.equal(s.indexOf(1),4);assert.equal(s.at(-1),31)});
+test('catalogue search',()=>{assert.equal(D.findCategories('limpeza')[0].id,'clean');assert.equal(D.findCategories('zz').length,0)});

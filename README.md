@@ -36,3 +36,6 @@ Nenhuma conta, credencial, dados pessoais reais, integração financeira ou publ
 
 ## Sprint 0 iniciado
 [Estado e critérios de aceitação](docs/12-sprint-0.md) · [Scaffold local da API](backend/README.md). O endpoint de liveness é o único código funcional proposto nesta fase; dependências e execução Docker ainda devem ser verificadas.
+
+## Incremento mobile — 20 telas
+Consultar [Mobile Expo](mobile-app/README.md) e [documentação do incremento](docs/13-mobile.md). Aplicação de demonstração sem ligação ao backend de negócio.
