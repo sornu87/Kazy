@@ -3,7 +3,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from market.models import Category, Service, Provider, Profile
+from market.models import Category, Service, Provider, Profile, Verification
 
 class Command(BaseCommand):
     help="Seed fictional local development data. Set KAZY_DEMO_PASSWORD (>=8 characters)."
@@ -21,11 +21,12 @@ class Command(BaseCommand):
             user,created=get_user_model().objects.get_or_create(username=number,defaults={"first_name":name})
             if not created and getattr(getattr(user,"profile",None),"role",None)!=role: raise CommandError("Existing account mismatch.")
             if created: user.set_password(password);user.save()
-            Profile.objects.get_or_create(user=user,defaults={"role":role})
+            Profile.objects.update_or_create(user=user,defaults={"role":role,"phone_verified":True})
             return user
         account("+258840000001","Nurdine Demo","client")
         for i,(key,name,image,skills) in enumerate([("amelia","Amélia M.","proAmelia",["clean","laundry"]),("mateus","Mateus C.","proMateus",["clean","garden","plumb"]),("albertina","Albertina M.","proAlbertina",["clean","electric","paint"])],2):
             user=account("+25884000000"+str(i),name,"provider")
-            p,_=Provider.objects.update_or_create(id=key,defaults={"user":user,"name":name,"description":"Perfil fictício de demonstração","image":image,"thumb":image,"approved":True,"experience":5,"rating":"4.9","reviews":12})
+            p,_=Provider.objects.update_or_create(id=key,defaults={"user":user,"name":name,"description":"Perfil fictício de demonstração","image":image,"thumb":image,"approved":True,"available":True,"experience":5,"rating":"4.9","reviews":12})
             p.categories.set(skills)
+            Verification.objects.update_or_create(provider=p,defaults={"status":"APPROVED","reason":"Fictional seed only"})
         self.stdout.write("Fictional catalog and four development accounts seeded.")

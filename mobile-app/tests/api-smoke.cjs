@@ -8,7 +8,7 @@ const {chromium}=require('playwright');
  const click=async(t)=>page.getByText(t,{exact:true}).first().click();
  const button=async(t)=>page.getByRole('button',{name:t,exact:true}).first().click();
  const visible=async(t)=>page.getByText(t,{exact:true}).first().waitFor({timeout:15000});
- const login=async(number)=>{await page.getByLabel('Telefone +258').fill(number);await page.getByLabel('Palavra-passe').fill(process.env.KAZY_DEMO_PASSWORD||'test-password-123');await button('Entrar')};
+ const login=async(number)=>{await page.getByLabel('Telefone +258').fill(number);await page.getByLabel('Palavra-passe').fill(process.env.KAZY_DEMO_PASSWORD||'test-password-123');await button('Entrar');await visible('Verifique o seu número');await click('Usar código de demonstração');await button('Confirmar')};
  try{
   await page.goto(process.env.WEB_URL||'http://127.0.0.1:8765');await button('Começar');await login('840000001');await visible('Olá, Nurdine');
   await click('Ver tudo');await click('Limpeza');await visible('Profissionais de limpeza em Maputo');await button('Ver perfil');await visible('Albertina M.');await button('Reservar agora');await button('Continuar');await button('Continuar');await button('Continuar');await visible('Pagamento');await button('Confirmar reserva');await visible('Pedido recebido');

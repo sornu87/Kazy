@@ -1,66 +1,24 @@
 from datetime import timedelta, datetime
-from django.conf import settings
-from django.contrib.auth import authenticate, get_user_model
-from django.db import transaction, IntegrityError
+from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework.decorators import api_view, permission_classes, throttle_classes
-from rest_framework.permissions import AllowAny
-from rest_framework.throttling import ScopedRateThrottle
-from rest_framework.authtoken.models import Token
+from rest_framework.decorators import api_view
 from rest_framework.response import Response
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from .models import Profile, Category, Service, Provider, Address, Quote, Booking, BookingEvent, Message
-from .serializers import Register, Login, QuoteInput, BookingInput, AddressSerializer, MessageInput
+from .serializers import QuoteInput, BookingInput, AddressSerializer, MessageInput
 
 ACTIVE=["REQUESTED","CONFIRMED","IN_PROGRESS"]
 TRANSITIONS={"accept":("REQUESTED","CONFIRMED"),"decline":("REQUESTED","DECLINED"),"start":("CONFIRMED","IN_PROGRESS"),"complete":("IN_PROGRESS","COMPLETED")}
 def fail(message, status=409): return Response({"detail":message},status=status)
 def payload(serializer, request):
     obj=serializer(data=request.data); obj.is_valid(raise_exception=True); return obj.validated_data
-def phone(value): return value if value.startswith("+258") else "+258"+value
 def role(user):
     return getattr(getattr(user,"profile",None),"role",None)
 def require(user, expected):
     if role(user)!=expected: raise PermissionDenied("Papel não autorizado.")
-def me_data(user):
-    p=user.profile
-    return {"id":user.id,"name":user.first_name,"role":p.role,"phone":user.username,"verified":p.phone_verified,"provider_id":getattr(getattr(user,"provider",None),"id",None)}
-def session(user):
-    token,_=Token.objects.get_or_create(user=user)
-    return {"token":token.key,"user":me_data(user)}
-class AuthThrottle(ScopedRateThrottle):
-    def allow_request(self,request,view):
-        view.throttle_scope="auth"; return super().allow_request(request,view)
-
-@api_view(["POST"])
-@permission_classes([AllowAny])
-@throttle_classes([AuthThrottle])
-def register(request):
-    if not settings.DEV_SIGNUP: raise PermissionDenied("Registo de demonstração desactivado.")
-    d=payload(Register,request)
-    if d["code"]!="123456": return fail("Código de demonstração inválido.",400)
-    try:
-        with transaction.atomic():
-            u=get_user_model().objects.create_user(username=phone(d["phone"]),first_name=d["name"],password=d["password"])
-            Profile.objects.create(user=u,role="client",phone_verified=False)
-            return Response(session(u),status=201)
-    except IntegrityError: return fail("Não foi possível criar a conta.",409)
-
-@api_view(["POST"])
-@permission_classes([AllowAny])
-@throttle_classes([AuthThrottle])
-def login(request):
-    d=payload(Login,request); u=authenticate(username=phone(d["phone"]),password=d["password"])
-    if not u or role(u) not in ["client","provider"]: return fail("Credenciais inválidas.",401)
-    return Response(session(u))
-@api_view(["POST"])
-def logout(request):
-    request.auth.delete()
-    return Response(status=204)
-@api_view(["GET"])
-def me(request): return Response(me_data(request.user))
 @api_view(["GET","POST"])
 def addresses(request):
     require(request.user,"client")
@@ -85,12 +43,12 @@ def provider_data(p):
     return {"id":p.id,"name":p.name,"description":p.description,"image":p.image,"thumb":p.thumb,"zone":p.zone,"rating":str(p.rating),"experience":p.experience,"reviews":p.reviews,"available":p.available}
 @api_view(["GET"])
 def providers(request):
-    qs=Provider.objects.filter(approved=True,user__is_active=True)
+    qs=Provider.objects.filter(approved=True,user__is_active=True,user__profile__phone_verified=True)
     if request.query_params.get("category"): qs=qs.filter(categories__id=request.query_params["category"],categories__active=True)
     return Response([provider_data(p) for p in qs.order_by("id")[:100]])
 @api_view(["GET"])
 def provider_detail(request,pk):
-    return Response(provider_data(get_object_or_404(Provider,pk=pk,approved=True,user__is_active=True)))
+    return Response(provider_data(get_object_or_404(Provider,pk=pk,approved=True,user__is_active=True,user__profile__phone_verified=True)))
 @api_view(["GET","PATCH"])
 def availability(request):
     require(request.user,"provider")
@@ -99,6 +57,7 @@ def availability(request):
         if type(request.data.get("available")) is not bool: raise ValidationError("Disponibilidade inválida.")
         with transaction.atomic():
             p=Provider.objects.select_for_update().get(pk=p.pk)
+            if request.data["available"] and not p.approved: raise PermissionDenied("Verificação obrigatória.")
             p.available=request.data["available"];p.save(update_fields=["available"])
     return Response({"available":p.available})
 @api_view(["POST"])
@@ -138,7 +97,7 @@ def bookings(request):
         end=start+timedelta(hours=q.hours)
         if q.expires_at<=timezone.now() or hasattr(q,"booking"): return fail("Cotação expirada ou já usada.")
         if start<=timezone.now() or timezone.localtime(end).hour>18 or timezone.localtime(end).date()!=d["date"]: return fail("Horário indisponível.")
-        if not p.approved or not p.available or not p.user.is_active or not q.service.active or not p.categories.filter(pk=q.service.category_id,active=True).exists(): return fail("Profissional ou serviço indisponível.")
+        if not p.approved or not p.available or not p.user.is_active or not p.user.profile.phone_verified or not q.service.active or not p.categories.filter(pk=q.service.category_id,active=True).exists(): return fail("Profissional ou serviço indisponível.")
         if Booking.objects.filter(provider=p,status__in=ACTIVE,starts_at__lt=end,ends_at__gt=start).exists(): return fail("Horário já reservado.")
         b=Booking.objects.create(client=request.user,provider=p,quote=q,address=addr.text,notes=d["notes"],starts_at=start,ends_at=end,method=d["method"],idempotency_key=key)
         BookingEvent.objects.create(booking=b,actor=request.user,status=b.status)

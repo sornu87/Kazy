@@ -5,7 +5,24 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "local-development-only-not-for-production")
 DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
-DEV_SIGNUP = DEBUG and os.environ.get("KAZY_DEV_SIGNUP", "0") == "1"
+KAZY_SIGNUP_ENABLED = os.environ.get("KAZY_SIGNUP_ENABLED", "1") == "1"
+KAZY_SMS_BACKEND = os.environ.get("KAZY_SMS_BACKEND", "disabled")
+KAZY_DEV_OTP = DEBUG and os.environ.get("KAZY_DEV_OTP", "0") == "1"
+KAZY_OTP_COOLDOWN = int(os.environ.get("KAZY_DEV_OTP_COOLDOWN", "60")) if KAZY_DEV_OTP and KAZY_SMS_BACKEND=="development" else 60
+KAZY_DOCUMENT_KEY = os.environ.get("KAZY_DOCUMENT_KEY", "")
+DATA_UPLOAD_MAX_MEMORY_SIZE = 3 * 1024 * 1024
+FILE_UPLOAD_MAX_MEMORY_SIZE = 3 * 1024 * 1024
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "no-referrer"
+if KAZY_SMS_BACKEND=="twilio" and (len(SECRET_KEY)<50 or SECRET_KEY.startswith("local-development")):
+    from django.core.exceptions import ImproperlyConfigured
+    raise ImproperlyConfigured("Real SMS requires a strong secret.")
+if not DEBUG:
+    from django.core.exceptions import ImproperlyConfigured
+    if len(SECRET_KEY)<50 or SECRET_KEY.startswith("local-development") or KAZY_SMS_BACKEND=="development":
+        raise ImproperlyConfigured("Production requires a strong secret and non-development SMS backend.")
+    SECURE_SSL_REDIRECT = True
+    SECURE_HSTS_SECONDS = 86400
 ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver").split(",")
 CORS_ALLOWED_ORIGINS = [x for x in os.environ.get("KAZY_CORS_ORIGINS", "http://localhost:8081,http://127.0.0.1:8081").split(",") if x]
 CORS_ALLOW_HEADERS = ["accept", "authorization", "content-type", "idempotency-key"]
@@ -20,6 +37,7 @@ INSTALLED_APPS = [
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "market.middleware.ApiPrivacyHeaders",
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.common.CommonMiddleware",
 ]
@@ -42,7 +60,15 @@ TIME_ZONE = "Africa/Maputo"
 USE_TZ = True
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 REST_FRAMEWORK = {
-    "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework.authentication.TokenAuthentication"],
-    "DEFAULT_THROTTLE_RATES": {"auth": "20/minute"},
+    "DEFAULT_AUTHENTICATION_CLASSES": ["market.security.BearerAuthentication"],
+    "NUM_PROXIES": 0,
+    "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.AnonRateThrottle", "rest_framework.throttling.UserRateThrottle"],
+    "DEFAULT_THROTTLE_RATES": {"auth": "40/minute", "anon": "60/minute", "user": "180/minute"},
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
 }
+
+AUTH_PASSWORD_VALIDATORS = [
+    {"NAME":"django.contrib.auth.password_validation.MinimumLengthValidator","OPTIONS":{"min_length":10}},
+    {"NAME":"django.contrib.auth.password_validation.CommonPasswordValidator"},
+    {"NAME":"django.contrib.auth.password_validation.NumericPasswordValidator"},
+]

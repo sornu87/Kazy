@@ -5,9 +5,10 @@ from django.db.models import Q
 
 class Profile(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="profile")
-    role = models.CharField(max_length=10, choices=[("client","Client"),("provider","Provider")])
+    role = models.CharField(max_length=10, choices=[("client","Client"),("provider","Provider"),("operations","Operations")])
     consent_version = models.CharField(max_length=20, default="dev-v1")
     phone_verified = models.BooleanField(default=False)
+    consent_at = models.DateTimeField(null=True)
 
 class Category(models.Model):
     id = models.SlugField(primary_key=True)
@@ -85,4 +86,60 @@ class Message(models.Model):
     booking = models.ForeignKey(Booking, on_delete=models.CASCADE, related_name="messages")
     sender = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     body = models.CharField(max_length=1000)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+class OtpGate(models.Model):
+    phone_key = models.CharField(max_length=64,primary_key=True)
+    last_sent = models.DateTimeField(null=True)
+    window_start = models.DateTimeField(null=True)
+    count = models.PositiveSmallIntegerField(default=0)
+
+class OtpChallenge(models.Model):
+    id = models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    phone = models.CharField(max_length=16)
+    purpose = models.CharField(max_length=12)
+    digest = models.CharField(max_length=64)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    used_at = models.DateTimeField(null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        indexes=[models.Index(fields=["phone","purpose","used_at"])]
+
+class AuthSession(models.Model):
+    id = models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.CASCADE)
+    access_digest = models.CharField(max_length=64,unique=True)
+    access_expires = models.DateTimeField()
+    expires_at = models.DateTimeField()
+    revoked_at = models.DateTimeField(null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+class RefreshCredential(models.Model):
+    session = models.ForeignKey(AuthSession,on_delete=models.CASCADE,related_name="refreshes")
+    digest = models.CharField(max_length=64,unique=True)
+    spent_at = models.DateTimeField(null=True)
+
+class Verification(models.Model):
+    provider = models.OneToOneField(Provider,on_delete=models.PROTECT,related_name="verification")
+    status = models.CharField(max_length=12,choices=[(x,x) for x in ["PENDING","SUBMITTED","APPROVED","REJECTED","SUSPENDED"]],default="PENDING")
+    reason = models.CharField(max_length=240,blank=True)
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL,null=True,on_delete=models.PROTECT,related_name="verification_reviews")
+    updated_at = models.DateTimeField(auto_now=True)
+    class Meta:
+        permissions=[("review_verification","Can review provider verification")]
+
+class VerificationDocument(models.Model):
+    verification = models.ForeignKey(Verification,on_delete=models.CASCADE,related_name="documents")
+    kind = models.CharField(max_length=12,choices=[("BI","BI"),("NUIT","NUIT"),("ADDRESS","Address")])
+    media_type = models.CharField(max_length=30)
+    encrypted = models.BinaryField()
+    created_at = models.DateTimeField(auto_now=True)
+    class Meta:
+        constraints=[models.UniqueConstraint(fields=["verification","kind"],name="one_document_per_kind")]
+
+class IdentityEvent(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL,null=True,on_delete=models.SET_NULL,related_name="+")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL,null=True,on_delete=models.SET_NULL,related_name="+")
+    action = models.CharField(max_length=50)
     created_at = models.DateTimeField(auto_now_add=True)
