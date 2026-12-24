@@ -1,0 +1,31 @@
+# Local development only. Never use these defaults in production.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: kazy_dev
+      POSTGRES_USER: kazy_dev
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
+    volumes:
+      - kazy_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kazy_dev -d kazy_dev"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+  api:
+    build: ./backend
+    environment:
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-local-development-only-not-for-production}
+      POSTGRES_HOST: db
+      POSTGRES_DB: kazy_dev
+      POSTGRES_USER: kazy_dev
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    command: ["sh", "-c", "python manage.py migrate && python manage.py runserver 0.0.0.0:8000"]
+volumes:
+  kazy_pgdata:
