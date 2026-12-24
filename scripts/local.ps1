@@ -58,6 +58,7 @@ function Start-Stack {
     $ready = Invoke-RestMethod -Uri "$url/api/v1/ready" -TimeoutSec 10
     if ($ready.status -ne "ready") { throw "Kazy readiness check failed." }
     Write-Host "Kazy is ready: $url"
+    Write-Host "Admin portal: $url/admin/ (provision operator first; see docs/18-sprint-5.md)"
     Write-Host "Fictional demo accounts: 840000001 (client), 840000002-004 (professionals)."
     Write-Host "Check your local .env KAZY_DEMO_PASSWORD value; use the demonstration OTP button."
     if ($OpenBrowser) { Start-Process $url }

@@ -5,3 +5,6 @@
 
 ## Sprint 4 (sandbox)
 - Emuladores M-Pesa/e-Mola, ledger, comissão, carteira, levantamentos, reconciliação e APIs; ver docs/17-sprint-4.md.
+
+## Sprint 5
+- Portal administrativo responsivo, gestão de clientes, verificação de profissionais, reservas, pagamentos, levantamentos, reconciliação, relatórios CSV e permissões por função.

@@ -3,6 +3,7 @@ from . import views as v
 from . import identity as i
 from . import verification as k
 from . import finance_views as m
+from . import portal as a
 urlpatterns=[
     path("auth/otp/request",i.otp_request),path("auth/otp/verify",i.otp_verify),path("auth/refresh",i.refresh),path("auth/logout",i.logout),
     path("me",i.me),path("me/verification",k.status),path("me/documents",k.upload),path("me/verification/submit",k.submit),
@@ -14,4 +15,14 @@ urlpatterns=[
     path("sandbox/webhooks/<slug:gateway>",m.sandbox_webhook),path("me/wallet",m.wallet),path("me/payouts",m.payouts),
     path("finance/payouts",m.finance_queue),path("finance/payouts/<uuid:pk>/<slug:decision>",m.payout_action),
     path("finance/reconciliation",m.reconciliation),path("bookings/<uuid:pk>/<slug:operation>",v.action),
+]
+
+urlpatterns += [
+    path("portal/session",a.session),path("portal/customers",a.customers),
+    path("portal/customers/<int:pk>/<slug:decision>",a.customer_action),
+    path("portal/providers",a.providers),path("portal/categories",a.categories),
+    path("portal/bookings",a.bookings),path("portal/bookings/<uuid:pk>",a.booking_detail),
+    path("portal/bookings/<uuid:pk>/cancel",a.cancel_booking),
+    path("portal/payments",a.payments),path("portal/payouts",a.payouts),
+    path("portal/report",a.report),path("portal/audit",a.audit_events),
 ]

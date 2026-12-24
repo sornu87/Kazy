@@ -89,7 +89,8 @@ def bookings(request):
     addr=get_object_or_404(Address,pk=d["address_id"],owner=request.user)
     with transaction.atomic():
         # Lock client and provider, in that order, before checking idempotency and overlap.
-        get_user_model().objects.select_for_update().get(pk=request.user.pk)
+        locked_client=get_user_model().objects.select_for_update().get(pk=request.user.pk)
+        if not locked_client.is_active:raise PermissionDenied("Conta suspensa.")
         existing=Booking.objects.filter(client=request.user,idempotency_key=key).first()
         if existing:
             if (existing.quote_id,existing.address,existing.starts_at,existing.notes,existing.method)!=(d["quote_id"],addr.text,start,d["notes"],d["method"]): return fail("Chave reutilizada com dados diferentes.")

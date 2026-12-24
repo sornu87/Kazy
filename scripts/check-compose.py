@@ -16,4 +16,8 @@ assert services["api"]["environment"]["KAZY_SMS_BACKEND"] == "${KAZY_SMS_BACKEND
 assert services["api"]["environment"]["KAZY_DEV_OTP"] == "${KAZY_DEV_OTP:-0}"
 assert services["api"]["environment"]["KAZY_SEED_DEMO"] == "${KAZY_SEED_DEMO:-0}"
 assert "EXPO_PUBLIC_API_URL=/api/v1" in (root / "mobile-app/Dockerfile").read_text()
+assert services["web"]["build"]["context"] == "."
+assert services["web"]["build"]["dockerfile"] == "mobile-app/Dockerfile"
+assert "Content-Security-Policy" in (root / "mobile-app/nginx.conf").read_text()
+assert "admin-portal/index.html" in (root / "mobile-app/Dockerfile").read_text()
 print("PASS: loopback bindings, persistent volume, readiness, explicit sandbox and same-origin web build.")
