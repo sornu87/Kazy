@@ -1,0 +1,37 @@
+name: Backend smoke tests
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r backend/requirements.txt
+      - run: python backend/manage.py check
+      - run: python manage.py test tests
+        working-directory: backend
+  compose-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start development stack
+        run: docker compose up --build -d
+      - name: Verify API and PostgreSQL
+        run: |
+          set -eu
+          curl --fail --silent --show-error --retry 30 --retry-all-errors --retry-delay 2 --max-time 5 http://127.0.0.1:8000/api/v1/health
+          docker compose exec -T api python manage.py check --database default
+          docker compose exec -T api python manage.py shell -c "from django.db import connection; c=connection.cursor(); c.execute('SELECT 1'); assert c.fetchone() == (1,); c.close(); print('PostgreSQL connection OK')"
+      - name: Collect development logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Stop isolated development stack
+        if: always()
+        run: docker compose down -v

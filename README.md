@@ -33,3 +33,6 @@ scripts/          validação documental
 Nenhuma conta, credencial, dados pessoais reais, integração financeira ou publicação está configurada. O código funcional será implementado nos sprints seguintes. O repositório deverá ser privado; o responsável do produto aprova mudanças de escopo e decisões comerciais.
 
 [Contribuir](CONTRIBUTING.md) · [Segurança](SECURITY.md) · [Changelog](CHANGELOG.md)
+
+## Sprint 0 iniciado
+[Estado e critérios de aceitação](docs/12-sprint-0.md) · [Scaffold local da API](backend/README.md). O endpoint de liveness é o único código funcional proposto nesta fase; dependências e execução Docker ainda devem ser verificadas.
