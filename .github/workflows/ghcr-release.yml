@@ -8,7 +8,7 @@ permissions:
   contents: read
 concurrency:
   group: ghcr-channel-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/feature/ghcr-local-sync' }}
 jobs:
   python-lock-review:
     runs-on: ubuntu-latest
@@ -295,10 +295,14 @@ jobs:
           done
       - name: Promote verified immutable release pointer
         env:
+          GH_TOKEN: ${{ github.token }}
           BASE: ${{ steps.names.outputs.base }}
           CHANNEL: ${{ steps.names.outputs.channel }}
           POINTER: ${{ steps.pointer.outputs.digest }}
-        run: docker buildx imagetools create --prefer-index=false --tag "$BASE-release:$CHANNEL" "$BASE-release@$POINTER"
+        run: |
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/${GITHUB_REF#refs/}" --jq .object.sha)
+          test "$current" = "$GITHUB_SHA" || { echo "Stale release candidate; channel not promoted" >&2; exit 1; }
+          docker buildx imagetools create --prefer-index=false --tag "$BASE-release:$CHANNEL" "$BASE-release@$POINTER"
       - name: Verify published release pointer by pulling it from GHCR
         env:
           GH_TOKEN: ${{ github.token }}
