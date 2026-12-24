@@ -3,7 +3,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY requirements.* ./
 ARG REQUIRE_LOCK=0
-RUN python -m pip install --no-cache-dir pip==26.3.1 && if [ -f requirements.lock ]; then python -m pip install --no-cache-dir --require-hashes -r requirements.lock; elif [ "$REQUIRE_LOCK" = 0 ]; then python -m pip install --no-cache-dir -r requirements.txt; else echo 'Reviewed hash lock required' >&2; exit 1; fi
+RUN if [ -f requirements.lock ]; then python -m pip install --no-cache-dir --only-binary=:all: --require-hashes -r requirements.lock; elif [ "$REQUIRE_LOCK" = 0 ]; then python -m pip install --no-cache-dir pip==26.3.1 && python -m pip install --no-cache-dir -r requirements.txt; else echo 'Reviewed hash lock required' >&2; exit 1; fi
 COPY . .
 RUN useradd --create-home kazy && chown -R kazy:kazy /app
 USER kazy

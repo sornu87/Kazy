@@ -23,14 +23,35 @@ jobs:
       - name: Produce candidate hash lock for human review if absent
         if: hashFiles('backend/requirements.lock') == ''
         run: |
-          python -m pip install pip-tools==7.5.2
-          pip-compile --generate-hashes --output-file "$RUNNER_TEMP/requirements.lock" backend/requirements.txt
-          cat "$RUNNER_TEMP/requirements.lock"
+          mkdir "$RUNNER_TEMP/kazy-wheels"
+          python -m pip --isolated download --index-url https://pypi.org/simple --only-binary=:all: --no-cache-dir --dest "$RUNNER_TEMP/kazy-wheels" -r backend/requirements.txt pip==26.3.1
+          python - <<'PY'
+          import email, hashlib, os, pathlib, re, zipfile
+          wheels=pathlib.Path(os.environ["RUNNER_TEMP"])/"kazy-wheels"
+          packages={}
+          for path in wheels.glob("*.whl"):
+              with zipfile.ZipFile(path) as archive:
+                  entries=[n for n in archive.namelist() if n.endswith(".dist-info/METADATA")]
+                  assert len(entries)==1
+                  meta=email.message_from_bytes(archive.read(entries[0]))
+              name=re.sub(r"[-_.]+","-",meta["Name"]).lower()
+              version=meta["Version"]
+              assert re.fullmatch(r"[a-z0-9-]+",name) and re.fullmatch(r"[a-zA-Z0-9.!+_-]+",version)
+              assert name not in packages
+              with path.open("rb") as stream:
+                  digest=hashlib.file_digest(stream,"sha256").hexdigest()
+              packages[name]=f"{name}=={version} --hash=sha256:{digest}"
+          assert len(packages)>=6
+          print("KAZY_LOCK_BEGIN")
+          for line in sorted(packages.values()):
+              print(line)
+          print("KAZY_LOCK_END")
+          PY
           echo 'Review and commit the candidate lock; publishing remains blocked.'
           exit 1
       - name: Verify committed lock
         if: hashFiles('backend/requirements.lock') != ''
-        run: python -m pip install --require-hashes -r backend/requirements.lock
+        run: python -m pip install --only-binary=:all: --require-hashes -r backend/requirements.lock
   security-gate:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -81,7 +102,7 @@ jobs:
           import json, os, pathlib
           pathlib.Path('ci-rehearsal.yaml').write_text(json.dumps({
               'services': {s: {'labels': {'org.kazy.ci.rehearsal': os.environ['GITHUB_RUN_ID']},
-                               **({'environment': {'KAZY_PUSH_MODE': 'disabled', 'KAZY_SMS_BACKEND': 'disabled'}} if s in ('api','worker') else {})}
+                               **({'environment': {'KAZY_PUSH_MODE': 'disabled', 'KAZY_SMS_BACKEND': 'development', 'KAZY_DEV_OTP': '0', 'KAZY_SIGNUP_ENABLED': '0'}} if s in ('api','worker') else {})}
                            for s in ('db','api','worker','web')},
               'networks': {'default': {'internal': True}}
           }))

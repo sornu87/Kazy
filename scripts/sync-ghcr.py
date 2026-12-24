@@ -417,6 +417,7 @@ class Agent:
             self.state["adoption_quarantine"] = True
             self.record()
         old = self.baseline()
+        self.backup_identity()  # preflight before stopping writers
         self.dc("config", "--quiet", images=candidate)
         # Downloads and Compose validation happen before service interruption.
         for service in ("api", "web"):

@@ -34,6 +34,17 @@ class SyncTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,"overrides"):
                 sync.local_docker_host()
 
+    def test_untrusted_attestation_never_creates_container(self):
+        import json
+        with tempfile.TemporaryDirectory() as root:
+            a=self.agent(root)
+            a.run=MagicMock(side_effect=[None, json.dumps([sync.REGISTRY+"-release@sha256:"+"d"*64])])
+            a.verify_attestation=MagicMock(side_effect=RuntimeError("unsigned"))
+            with self.assertRaisesRegex(RuntimeError,"unsigned"):
+                a.read_release(approved_commit="a"*40)
+            self.assertEqual(a.run.call_count,2)
+            self.assertFalse(any(c.args[:2] == ("docker","create") for c in a.run.call_args_list))
+
     def test_manifest(self):
         self.assertEqual(sync.validate_release(release(),"development")["commit"],"a"*40)
         for change in ({"channel":"staging"},{"commit":"../bad"},{"api":"evil.io/api:latest"},{"web":sync.REGISTRY+"-web:latest"},{"worker":"evil.io/worker:latest"}):
@@ -42,7 +53,7 @@ class SyncTests(unittest.TestCase):
 
     def agent(self, root):
         a=sync.Agent("development","kazy",pathlib.Path(root))
-        for name in ("verify","baseline","dc","run","backup","start","restore","expected_ids"):
+        for name in ("verify","baseline","dc","run","backup","start","restore","expected_ids","backup_identity"):
             setattr(a,name,MagicMock())
         a.baseline.return_value={"api":"local-api","web":"local-web","commit":"old"}
         a.verified_candidate=sync.validate_release(release(),"development")
