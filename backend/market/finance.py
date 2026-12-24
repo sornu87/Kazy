@@ -7,12 +7,13 @@ from django.db.models import Sum
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import PermissionDenied,ValidationError,APIException
 from .models import Booking,Provider,Payment,GatewayEvent,StatementEntry,Journal,LedgerEntry,Payout,PayoutApproval,ReconciliationRun,FinanceAudit
+from .notifications import notify
 from .gateways import GATEWAYS,reference,canonical,signature,callback
 
 class Conflict(APIException):
     status_code=409;default_detail="Conflito financeiro."
 def enabled():
-    return settings.DEBUG and settings.KAZY_FINANCE_SANDBOX
+    return (settings.DEBUG or settings.KAZY_STAGING) and settings.KAZY_FINANCE_SANDBOX
 def require_sandbox():
     if not enabled():raise PermissionDenied("Sandbox financeiro desactivado.")
 def audit(action,ref,actor=None):
@@ -81,7 +82,7 @@ def refund(p):
     ref="refund:"+p.reference
     statement(ref,p.gateway,"REFUND",p.amount_minor,"SUCCESS")
     post(ref,"REFUND",[("ESCROW",None,-p.amount_minor),("CLEARING",None,p.amount_minor)])
-    p.status="REFUNDED";p.save(update_fields=["status"]);audit("sandbox_refund",p.reference)
+    p.status="REFUNDED";p.save(update_fields=["status"]);audit("sandbox_refund",p.reference);notify(p.booking.client_id,"payment_updated",p.booking_id)
 def locked_payment(reference_value):
     candidate=get_object_or_404(Payment,reference=reference_value)
     Provider.objects.select_for_update().get(pk=candidate.booking.provider_id)
@@ -110,6 +111,7 @@ def apply_event(gateway,body,sig,make_statement=False,actor=None):
     match_payment(p,b)
     if b.status in ("CANCELLED","DECLINED"):refund(p)
     audit("payment_"+p.status.lower(),p.reference,actor)
+    notify(b.client_id,"payment_updated",b.pk)
     return p
 def on_booking_transition(b,target):
     if b.method not in GATEWAYS:return
@@ -135,7 +137,7 @@ def request_payout(provider,amount,gateway,key,actor):
     if amount<=0 or amount>balance(p,"AVAILABLE"):raise Conflict("Saldo indisponível.")
     payout=Payout.objects.create(provider=p,gateway=gateway,amount_minor=amount,reference=reference(gateway,"B2C"),idempotency_key=key)
     post("hold:"+payout.reference,"HOLD",[("AVAILABLE",p,-amount),("HELD",p,amount)])
-    audit("payout_requested",payout.reference,actor)
+    audit("payout_requested",payout.reference,actor);notify(p.user_id,"payout_updated",payout.pk)
     return payout
 @transaction.atomic
 def process_payout(pk,decision,actor,outcome=None):
@@ -143,6 +145,7 @@ def process_payout(pk,decision,actor,outcome=None):
     candidate=get_object_or_404(Payout,pk=pk)
     p=Provider.objects.select_for_update().get(pk=candidate.provider_id)
     x=Payout.objects.select_for_update().get(pk=pk)
+    before=x.status
     if decision=="approve":
         if x.status not in ("REQUESTED","APPROVED") or not p.approved:raise Conflict("Levantamento não elegível.")
         _,created=PayoutApproval.objects.get_or_create(payout=x,actor=actor)
@@ -168,6 +171,7 @@ def process_payout(pk,decision,actor,outcome=None):
             post("payout:"+x.reference,"UNHOLD",[("HELD",p,-x.amount_minor),("AVAILABLE",p,x.amount_minor)])
             x.status="FAILED"
         x.reconciled=True;x.save(update_fields=["status","reconciled"]);audit("payout_"+x.status.lower(),x.reference,actor)
+    if x.status!=before:notify(p.user_id,"payout_updated",x.pk)
     return x
 def reconcile(actor=None):
     """Compare gateway statement and journal values; discrepancies stay visible, never silently adjusted."""

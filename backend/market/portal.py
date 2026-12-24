@@ -15,6 +15,7 @@ from .models import (Profile, Provider, Category, Booking, BookingEvent, Payment
                      LedgerEntry, AuthSession, OtpChallenge, PortalEvent, Verification, VerificationDocument, PayoutApproval)
 from . import finance as f
 from .security import audit
+from .notifications import notify
 
 ACTIVE = ("REQUESTED", "CONFIRMED", "IN_PROGRESS")
 BOOKING_STATES = (*ACTIVE, "COMPLETED", "CANCELLED", "DECLINED")
@@ -185,6 +186,8 @@ def cancel_booking(request,pk):
         f.on_booking_transition(b,"CANCELLED")
         BookingEvent.objects.create(booking=b,actor=request.user,status="CANCELLED")
         event(request,"booking_cancelled",b.pk,why)
+        notify(b.client_id,"booking_updated",b.pk)
+        notify(b.provider.user_id,"booking_updated",b.pk)
     return Response(booking_data(b))
 
 @api_view(["GET"])

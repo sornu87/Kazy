@@ -60,3 +60,7 @@ M-Pesa e e-Mola emulados localmente, comissão, carteira, levantamentos com dupl
 ## Sprint 5 — portal administrativo
 
 Aceda a [http://localhost:8080/admin/](http://localhost:8080/admin/) após reconstrução via Docker Compose. Crie operadores explicitamente com o comando provision_operator. Consulte [guia Sprint 5](docs/18-sprint-5.md) e [contrato API](contracts/sprint5-api.md). Finanças exclusivamente sandbox.
+
+## Sprint 6 — Fiabilidade e engagement
+
+Notificações, avaliações, reclamações, monitorização, backups com restore de teste e staging local isolado. Ver [Sprint 6](docs/19-sprint-6.md) e [APIs](contracts/sprint6-api.md). Sem entrega push ou pagamentos reais por defeito.

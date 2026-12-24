@@ -10,7 +10,7 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **kwargs):
-        if not (settings.DEBUG and settings.KAZY_SMS_BACKEND == "development" and settings.KAZY_DEV_OTP):
+        if not ((settings.DEBUG or settings.KAZY_STAGING) and settings.KAZY_SMS_BACKEND == "development" and settings.KAZY_DEV_OTP):
             raise CommandError("Automatic seed requires the explicit development OTP sandbox.")
         if any(model.objects.exists() for model in (get_user_model(), Category, Service, Provider, Booking, Profile)):
             self.stdout.write("Existing database detected; skipping seed to preserve accounts and approvals.")

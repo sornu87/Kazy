@@ -1,0 +1,21 @@
+# Isolated local rehearsal. Always use --project-name kazy-staging --env-file .env.staging.
+services:
+  api:
+    environment: &stage
+      KAZY_ENV: staging
+      DJANGO_DEBUG: "0"
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Generate a distinct staging secret}
+      KAZY_DOCUMENT_KEY: ${KAZY_DOCUMENT_KEY:?Generate a distinct staging document key}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Generate a distinct staging password}
+      KAZY_SMS_BACKEND: development
+      KAZY_DEV_OTP: "1"
+      KAZY_FINANCE_SANDBOX: "1"
+      KAZY_PUSH_MODE: sandbox
+      KAZY_EXPO_ACCESS_TOKEN: ""
+      KAZY_CORS_ORIGINS: ""
+      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,testserver
+  worker:
+    environment: *stage
+  db:
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Generate a distinct staging password}

@@ -15,7 +15,9 @@ services:
       retries: 15
   api:
     build: ./backend
-    environment:
+    environment: &api_environment
+      KAZY_PUSH_MODE: ${KAZY_PUSH_MODE:-sandbox}
+      KAZY_EXPO_ACCESS_TOKEN: ${KAZY_EXPO_ACCESS_TOKEN:-}
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-local-development-only-not-for-production}
       KAZY_FINANCE_SANDBOX: ${KAZY_FINANCE_SANDBOX:-1}
       KAZY_COMMISSION_BPS: ${KAZY_COMMISSION_BPS:-1000}
@@ -47,6 +49,14 @@ services:
       timeout: 5s
       retries: 20
       start_period: 30s
+  worker:
+    build: ./backend
+    environment: *api_environment
+    command: ["python", "manage.py", "dispatch_push", "--loop"]
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
   web:
     build:
       context: .

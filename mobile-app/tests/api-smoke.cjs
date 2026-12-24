@@ -15,6 +15,8 @@ const {chromium}=require('playwright');
   await button('Ver reserva');await visible('Minhas reservas');await page.getByRole('tab',{name:'Perfil'}).click();await button('Terminar sessão');await visible('Entrar na sua conta');
   await login('840000004');await visible('Serviços concluídos');await page.getByRole('tab',{name:'Trabalhos'}).click();await button('Aceitar');await click('Agendados');await button('Iniciar serviço');await button('Concluir serviço');await click('Histórico');await visible('Concluída');await page.getByRole('tab',{name:'Carteira'}).click();await visible('Saldo disponível (sandbox)');await page.getByLabel('Montante em MT').fill('100');await button('Solicitar levantamento');await visible('REQUESTED · 0/2');
   await page.getByRole('tab',{name:'Perfil'}).click();await button('Terminar sessão');await visible('Entrar na sua conta');await login('840000001');await visible('Olá, Nurdine');await page.getByRole('tab',{name:'Reservas'}).click();await click('Concluídas');await visible('Concluída');
+  await button('Avaliar serviço');await page.getByLabel('Comentário (opcional)').fill('Serviço fictício de teste');await button('Enviar avaliação');await visible('Avaliação registada');await button('Fechar');
+  await button('Reclamação');await page.getByLabel('Descreva a reclamação').fill('Reclamação fictícia para teste');await button('Submeter reclamação');await visible('OPEN');await button('Fechar');
   assert.deepEqual(errors,[]);console.log('PASS Expo → API → database: separate client/provider logins, booking, accept, start, complete and persisted history.');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -2,6 +2,7 @@ import uuid
 from django.conf import settings
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
 
 class Profile(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="profile")
@@ -158,3 +159,64 @@ class PortalEvent(models.Model):
     class Meta:
         permissions = [("manage_portal", "Can manage customers and bookings in Kazy portal")]
         indexes = [models.Index(fields=["target","created_at"])]
+
+class Review(models.Model):
+    booking = models.OneToOneField(Booking,on_delete=models.PROTECT,related_name="review")
+    rating = models.PositiveSmallIntegerField()
+    comment = models.CharField(max_length=500,blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints=[models.CheckConstraint(condition=Q(rating__gte=1,rating__lte=5),name="review_rating_1_5")]
+
+class Complaint(models.Model):
+    id = models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    booking = models.ForeignKey(Booking,on_delete=models.PROTECT,related_name="complaints")
+    author = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    category = models.CharField(max_length=20)
+    description = models.CharField(max_length=1000)
+    status = models.CharField(max_length=12,default="OPEN")
+    resolution = models.CharField(max_length=1000,blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints=[models.UniqueConstraint(fields=["booking","author"],name="one_complaint_per_party")]
+        indexes=[models.Index(fields=["status","created_at"])]
+
+class ComplaintEvent(models.Model):
+    complaint = models.ForeignKey(Complaint,on_delete=models.PROTECT,related_name="events")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    status = models.CharField(max_length=12)
+    note = models.CharField(max_length=1000,blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+class Notification(models.Model):
+    id = models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.CASCADE)
+    kind = models.CharField(max_length=40)
+    title = models.CharField(max_length=100)
+    body = models.CharField(max_length=240)
+    reference = models.CharField(max_length=80,blank=True)
+    read_at = models.DateTimeField(null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        indexes=[models.Index(fields=["user","read_at","created_at"])]
+
+class PushDevice(models.Model):
+    token = models.CharField(max_length=150,unique=True)
+    session = models.ForeignKey(AuthSession,on_delete=models.CASCADE)
+    platform = models.CharField(max_length=10)
+    active = models.BooleanField(default=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+class PushDelivery(models.Model):
+    notification = models.ForeignKey(Notification,on_delete=models.CASCADE)
+    device = models.ForeignKey(PushDevice,on_delete=models.CASCADE)
+    status = models.CharField(max_length=16,default="PENDING")
+    attempts = models.PositiveSmallIntegerField(default=0)
+    ticket = models.CharField(max_length=100,blank=True)
+    error = models.CharField(max_length=40,blank=True)
+    next_at = models.DateTimeField(default=timezone.now)
+    updated_at = models.DateTimeField(auto_now=True)
+    class Meta:
+        constraints=[models.UniqueConstraint(fields=["notification","device"],name="unique_push_delivery")]
+        indexes=[models.Index(fields=["status","next_at"])]

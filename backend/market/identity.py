@@ -64,7 +64,7 @@ def issue(phone,purpose,deliver=True):
         OtpChallenge.objects.filter(pk=challenge.pk).update(used_at=timezone.now())
         return result("SMS temporariamente indisponível.",503)
     payload={"challenge_id":challenge.pk,"expires_in":300,"message":"Se elegível, receberá um código."}
-    if deliver and settings.DEBUG and settings.KAZY_DEV_OTP and settings.KAZY_SMS_BACKEND=="development":
+    if deliver and settings.KAZY_DEV_OTP and settings.KAZY_SMS_BACKEND=="development":
         payload["development_code"]=code
     return Response(payload,status=202)
 

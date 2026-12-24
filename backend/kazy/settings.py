@@ -5,9 +5,13 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "local-development-only-not-for-production")
 DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
+KAZY_ENV = os.environ.get("KAZY_ENV","development")
+KAZY_STAGING = KAZY_ENV=="staging"
+if KAZY_STAGING and (DEBUG or len(SECRET_KEY)<50 or SECRET_KEY.startswith("local-development") or os.environ.get("KAZY_SMS_BACKEND")!="development"):
+    raise ValueError("Staging requires DEBUG=0, unique strong secret and simulated SMS.")
 KAZY_SIGNUP_ENABLED = os.environ.get("KAZY_SIGNUP_ENABLED", "1") == "1"
 KAZY_SMS_BACKEND = os.environ.get("KAZY_SMS_BACKEND", "disabled")
-KAZY_DEV_OTP = DEBUG and os.environ.get("KAZY_DEV_OTP", "0") == "1"
+KAZY_DEV_OTP = (DEBUG or KAZY_STAGING) and os.environ.get("KAZY_DEV_OTP", "0") == "1"
 KAZY_OTP_COOLDOWN = int(os.environ.get("KAZY_DEV_OTP_COOLDOWN", "60")) if KAZY_DEV_OTP and KAZY_SMS_BACKEND=="development" else 60
 KAZY_DOCUMENT_KEY = os.environ.get("KAZY_DOCUMENT_KEY", "")
 DATA_UPLOAD_MAX_MEMORY_SIZE = 3 * 1024 * 1024
@@ -19,11 +23,13 @@ if KAZY_SMS_BACKEND=="twilio" and (len(SECRET_KEY)<50 or SECRET_KEY.startswith("
     raise ImproperlyConfigured("Real SMS requires a strong secret.")
 if not DEBUG:
     from django.core.exceptions import ImproperlyConfigured
-    if len(SECRET_KEY)<50 or SECRET_KEY.startswith("local-development") or KAZY_SMS_BACKEND=="development":
+    if len(SECRET_KEY)<50 or SECRET_KEY.startswith("local-development") or (KAZY_SMS_BACKEND=="development" and not KAZY_STAGING):
         raise ImproperlyConfigured("Production requires a strong secret and non-development SMS backend.")
-    SECURE_SSL_REDIRECT = True
-    SECURE_HSTS_SECONDS = 86400
+    SECURE_SSL_REDIRECT = not KAZY_STAGING
+    SECURE_HSTS_SECONDS = 0 if KAZY_STAGING else 86400
 ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver").split(",")
+if KAZY_STAGING and not set(ALLOWED_HOSTS)<= {"localhost","127.0.0.1","testserver"}:
+    raise ValueError("Staging is loopback-only.")
 CORS_ALLOWED_ORIGINS = [x for x in os.environ.get("KAZY_CORS_ORIGINS", "http://localhost:8081,http://127.0.0.1:8081").split(",") if x]
 CORS_ALLOW_HEADERS = ["accept", "authorization", "content-type", "idempotency-key"]
 ROOT_URLCONF = "kazy.urls"
@@ -38,6 +44,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "market.middleware.ApiPrivacyHeaders",
+    "market.monitoring.RequestMetrics",
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.common.CommonMiddleware",
 ]
@@ -74,7 +81,17 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 # No external financial calls; only explicit development sandbox and provisional commission.
-KAZY_FINANCE_SANDBOX = DEBUG and os.environ.get("KAZY_FINANCE_SANDBOX","0")=="1"
+KAZY_FINANCE_SANDBOX = (DEBUG or KAZY_STAGING) and os.environ.get("KAZY_FINANCE_SANDBOX","0")=="1"
 KAZY_COMMISSION_BPS = int(os.environ.get("KAZY_COMMISSION_BPS","1000"))
 if not 0 <= KAZY_COMMISSION_BPS <= 10000:
     raise ValueError("KAZY_COMMISSION_BPS must be 0..10000")
+
+# disabled: inbox only; sandbox: synthetic tickets; expo: explicit authorized real test devices.
+KAZY_PUSH_MODE = os.environ.get("KAZY_PUSH_MODE","sandbox")
+if KAZY_PUSH_MODE not in ("disabled","sandbox","expo"):
+    raise ValueError("Invalid KAZY_PUSH_MODE")
+KAZY_EXPO_ACCESS_TOKEN = os.environ.get("KAZY_EXPO_ACCESS_TOKEN","")
+if KAZY_PUSH_MODE=="expo" and not KAZY_EXPO_ACCESS_TOKEN:
+    raise ValueError("Expo push requires an access token and authorized test project.")
+
+if KAZY_STAGING and KAZY_PUSH_MODE not in ("disabled","sandbox"):raise ValueError("Staging forbids live push.")
