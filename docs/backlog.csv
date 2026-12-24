@@ -1,0 +1,31 @@
+id,epic,priority,sprint,title,requirements,acceptance,dependency,status
+KZY-001,E00,P0,0,Aprovar PRD e decisões comerciais,FR-01;FR-08;FR-12;FR-13,PO aprova escopo e decisão registada,,To do
+KZY-002,E00,P0,0,Preparar ambiente e CI,NFR-08,Dev local e CI aprovados,KZY-001,To do
+KZY-003,E01,P0,1,Modelo de identidade e papéis,FR-01;FR-02;FR-20,Registo e default-deny testados,KZY-002,To do
+KZY-004,E01,P0,1,OTP e revogação,FR-02;NFR-04,Expiração e anti-replay testados,KZY-003,To do
+KZY-005,E01,P0,1,Perfil e moradas,FR-03;FR-24,Ownership e endereço manual,KZY-003,To do
+KZY-006,E02,P0,2,Catálogo e pesquisa,FR-04,Categorias activas e paginação,KZY-002,To do
+KZY-007,E02,P0,2,Perfil profissional,FR-05,Perfil público sem docs privados,KZY-003,To do
+KZY-008,E02,P0,2,Verificação documental,FR-06;FR-20,Revisão auditada e upload seguro,KZY-007,To do
+KZY-009,E03,P0,2,Disponibilidade e locks,FR-07,Teste concorrente sem duplo slot,KZY-007,To do
+KZY-010,E03,P0,3,Cotação e preço servidor,FR-08,Quote expira e total inteiro,KZY-006;KZY-009,To do
+KZY-011,E03,P0,3,Criar reserva idempotente,FR-09,Mesma chave retorna mesmo ID,KZY-010;KZY-005,To do
+KZY-012,E03,P0,3,Aceitar e recusar,FR-10,Profissional atribuído e verificado,KZY-011;KZY-008,To do
+KZY-013,E03,P0,3,Iniciar e concluir,FR-11,Transição inválida rejeitada,KZY-012,To do
+KZY-014,E03,P0,3,Cancelar e expirar,FR-12,Política aprovada e slot libertado,KZY-011;KZY-001,To do
+KZY-015,E04,P0,4,Mobile login e onboarding,FR-01;FR-02,Tel 01–04 ligados a API,KZY-004,To do
+KZY-016,E04,P0,4,Mobile descoberta,FR-04;FR-05,Tel 05–08 e catálogo,KZY-006;KZY-007,To do
+KZY-017,E04,P0,4,Mobile reserva,FR-07;FR-08;FR-09;FR-16,Tel 09–14 com fluxo real,KZY-011;KZY-014,To do
+KZY-018,E04,P0,4,Mobile profissional,FR-06;FR-10;FR-11,Tel 17–20 com estado real,KZY-012;KZY-013,To do
+KZY-019,E05,P0,4,Portal operações,FR-20;FR-21,Verificar e gerir casos,KZY-008;KZY-011,To do
+KZY-020,E06,P0,5,Adaptador pagamento mock,FR-13,Sem dinheiro real e callbacks idempotentes,KZY-011,To do
+KZY-021,E06,P0,5,Reconciliação e reembolso mock,FR-15,Discrepância auditada,KZY-020,To do
+KZY-022,E06,P1,5,Ledger e carteira,FR-14,Saldo derivado e payout idempotente,KZY-021,To do
+KZY-023,E07,P1,5,Mensagens e notificações,FR-17;FR-18,Somente participantes,KZY-011,To do
+KZY-024,E07,P1,5,Avaliação,FR-19,Uma review após conclusão,KZY-013,To do
+KZY-025,E07,P0,5,Suporte e disputas,FR-21,Caso e bloqueio elegível,KZY-019,To do
+KZY-026,E07,P0,6,Privacidade e consentimentos,FR-22;NFR-10,Fluxo de pedido e retenção aprovada,KZY-003;KZY-001,To do
+KZY-027,E08,P0,6,Observabilidade e relatórios,FR-23;NFR-07,Alertas e dashboard operacional,KZY-002,To do
+KZY-028,E08,P0,6,QA segurança performance DR,NFR-01;NFR-02;NFR-03;NFR-04;NFR-05;NFR-06;NFR-09,UAT dispositivos e restore testados,KZY-017;KZY-018;KZY-027,To do
+KZY-029,E06,P1,7,PSP real após autorização,FR-13;FR-15,Contrato sandbox e reconciliação aprovados,KZY-020;KZY-021;KZY-001,Blocked
+KZY-030,E09,P0,7,Piloto controlado,FR-24,Gates aprovados e rollback pronto,KZY-028;KZY-026,To do
