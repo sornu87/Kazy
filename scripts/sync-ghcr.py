@@ -15,6 +15,24 @@ ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = "ghcr.io/sornu87/kazy"
 SERVICES = ("web", "worker", "api")
 DB = "kazy_dev"
+WORKFLOW = "sornu87/Kazy/.github/workflows/ghcr-release.yml"
+CHANNEL_REFS = {"development": "refs/heads/develop", "staging": "refs/heads/staging",
+                "preview-pr11": "refs/heads/feature/ghcr-local-sync"}
+LOCAL_DOCKER_ENDPOINTS = {"unix:///var/run/docker.sock",
+                          "npipe:////./pipe/docker_engine",
+                          "npipe:////./pipe/dockerDesktopLinuxEngine"}
+
+
+def local_docker_host():
+    if any(os.environ.get(k) for k in ("DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH")):
+        raise RuntimeError("Docker endpoint overrides forbidden; select a trusted local Desktop context explicitly")
+    result = subprocess.run(["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"],
+                            check=True, capture_output=True, text=True)
+    host = result.stdout.strip()
+    if host not in LOCAL_DOCKER_ENDPOINTS:
+        raise RuntimeError("Docker context is not an approved local endpoint")
+    return host
+
 
 
 def stamp():
@@ -28,7 +46,8 @@ def digest(path):
 
 def save(path, value):
     tmp = path.with_suffix(".tmp")
-    with tmp.open("w", encoding="utf-8") as stream:
+    fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
         json.dump(value, stream, indent=2)
         stream.flush()
         os.fsync(stream.fileno())
@@ -58,8 +77,14 @@ class Agent:
             raise ValueError("Legacy adoption is only supported for Development")
         self.root, self.channel, self.project = root, channel, project
         self.adopt_legacy = adopt_legacy
+        self.docker_host = None
+        self.verified_candidate = None
         self.directory = root / "local-data" / "ghcr" / project
-        self.directory.mkdir(parents=True, exist_ok=True)
+        self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if self.directory.is_symlink():
+            raise RuntimeError("Refusing symlinked state directory")
+        if os.name != "nt":
+            self.directory.chmod(0o700)
         self.state_path = self.directory / "state.json"
         self.state = json.loads(self.state_path.read_text()) if self.state_path.exists() else {}
         self.config = Path(env_file).resolve() if env_file else root / (".env.staging" if channel == "staging" else ".env")
@@ -86,6 +111,12 @@ class Agent:
 
     def run(self, *args, capture=False, env=None, **kwargs):
         # No access token or environment contents logged.
+        if args[0] == "docker":
+            if self.docker_host is None:
+                self.docker_host = local_docker_host()
+            if any(os.environ.get(k) for k in ("DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH")):
+                raise RuntimeError("Docker endpoint override forbidden")
+            args = ("docker", "--host", self.docker_host, *args[1:])
         result = subprocess.run(list(args), cwd=self.root, env=env, check=True,
                                 text=capture, stdout=subprocess.PIPE if capture else kwargs.pop("stdout", None),
                                 **kwargs)
@@ -184,36 +215,103 @@ class Agent:
         self.expected_ids(old)
         return old
 
-    def read_release(self, channel=None):
-        # The preview channel is read only by the CI verification step; the CLI
-        # accepts solely the permanent Development/Staging channels.
+    def verify_attestation(self, reference, channel, commit=None):
+        if channel not in CHANNEL_REFS:
+            raise ValueError("Unknown release channel")
+        args = ["gh", "attestation", "verify", "oci://" + reference,
+                "--repo", "sornu87/Kazy", "--signer-workflow", WORKFLOW,
+                "--source-ref", CHANNEL_REFS[channel], "--deny-self-hosted-runners",
+                "--no-public-good"]
+        if commit:
+            args += ["--source-digest", commit, "--signer-digest", commit]
+        self.run(*args)
+
+    def read_release(self, channel=None, approved_commit=None):
         channel = channel or self.channel
+        if not re.fullmatch(r"[0-9a-f]{40}", approved_commit or ""):
+            raise ValueError("An independently reviewed full commit SHA is required")
         pointer = f"{REGISTRY}-release:{channel}"
         self.run("docker", "pull", pointer)
-        # Never execute a registry manifest image. Read one JSON file only.
-        cid = self.run("docker", "create", "--entrypoint", "/unused", pointer, capture=True)
+        refs = json.loads(self.run("docker", "image", "inspect", "-f", "{{json .RepoDigests}}", pointer, capture=True))
+        matches = [r for r in refs if re.fullmatch(re.escape(REGISTRY+"-release@sha256:")+r"[0-9a-f]{64}", r)]
+        if len(matches) != 1:
+            raise RuntimeError("Ambiguous release pointer digest")
+        immutable = matches[0]
+        self.verify_attestation(immutable, channel, approved_commit)
+        cid = self.run("docker", "create", "--entrypoint", "/unused", immutable, capture=True)
         try:
             with tempfile.TemporaryDirectory() as td:
                 path = Path(td) / "release.json"
                 self.run("docker", "cp", f"{cid}:/release.json", str(path))
                 if not path.is_file() or path.is_symlink() or path.stat().st_size > 16384:
                     raise ValueError("Invalid release file")
-                return validate_release(json.loads(path.read_text(encoding="utf-8")), channel)
+                candidate = validate_release(json.loads(path.read_text(encoding="utf-8")), channel)
         finally:
             self.run("docker", "rm", cid)
+        if candidate["commit"] != approved_commit:
+            raise RuntimeError("Release does not match independently approved commit")
+        for service in ("api", "web"):
+            self.verify_attestation(candidate[service], channel, approved_commit)
+        self.verified_candidate = candidate.copy()
+        return candidate
+
+    def backup_identity(self):
+        path = Path(os.environ.get("KAZY_BACKUP_IDENTITY", ""))
+        if not path.is_absolute() or not path.is_file() or path.is_symlink():
+            raise RuntimeError("Configure a separate approved age backup identity file")
+        if self.root.resolve() in path.resolve().parents:
+            raise RuntimeError("Backup identity must be kept outside the source tree")
+        if os.name != "nt" and path.stat().st_mode & 0o077:
+            raise RuntimeError("Backup identity permissions must restrict all other users")
+        return path
+
+    def decrypt_dump(self, path, *restore_args):
+        identity = self.backup_identity()
+        # Stream decrypted data to PostgreSQL; never persist a plaintext dump.
+        with subprocess.Popen(["age", "--decrypt", "-i", str(identity), str(path)],
+                              stdout=subprocess.PIPE, cwd=self.root) as decrypt:
+            try:
+                self.db("pg_restore", *restore_args, stdin=decrypt.stdout,
+                        stdout=subprocess.DEVNULL)
+                # pg_restore --list may exit after the TOC; drain and authenticate
+                # every remaining age block even when it doesn't need the data.
+                while decrypt.stdout.read(1024 * 1024):
+                    pass
+                if decrypt.wait() != 0:
+                    raise RuntimeError("Encrypted backup authentication failed")
+            except BaseException:
+                decrypt.kill()
+                raise
 
     def backup(self, kind):
-        path = self.directory / f"{kind}-{stamp()}.dump"
+        if kind not in ("daily", "predeploy"):
+            raise ValueError("Invalid backup kind")
+        identity = self.backup_identity()
+        recipient = self.run("age-keygen", "-y", str(identity), capture=True)
+        if not re.fullmatch(r"age1[0-9a-z]+", recipient):
+            raise RuntimeError("Invalid age recipient")
+        path = self.directory / f"{kind}-{stamp()}.dump.age"
         tmp = path.with_suffix(".partial")
         try:
-            with tmp.open("xb") as stream:
-                self.db("pg_dump", "-U", DB, "-d", DB, "-Fc", stdout=stream)
+            fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            with os.fdopen(fd, "wb") as stream:
+                with subprocess.Popen(["age", "-r", recipient], stdin=subprocess.PIPE,
+                                      stdout=stream, cwd=self.root) as encrypt:
+                    try:
+                        self.db("pg_dump", "-U", DB, "-d", DB, "-Fc", stdout=encrypt.stdin)
+                        encrypt.stdin.close()
+                        if encrypt.wait() != 0:
+                            raise RuntimeError("Backup encryption failed")
+                    except BaseException:
+                        encrypt.kill()
+                        raise
+                stream.flush()
+                os.fsync(stream.fileno())
+            self.decrypt_dump(tmp, "--list")
             tmp.replace(path)
-            with path.open("rb") as stream:
-                self.db("pg_restore", "--list", stdin=stream, stdout=subprocess.DEVNULL)
             meta = {"file": path.name, "sha256": digest(path), "bytes": path.stat().st_size}
             save(path.with_suffix(".json"), meta)
-            print(f"Backup: {path} SHA256={meta['sha256']}", flush=True)
+            print(f"Encrypted backup: {path.name} SHA256={meta['sha256']}", flush=True)
             return meta
         finally:
             if tmp.exists():
@@ -223,9 +321,11 @@ class Agent:
         """Restore into new DB; atomically swap names, preserving failed DB."""
         meta = pending["backup"]
         path = self.directory / meta["file"]
-        if (path.parent != self.directory or path.is_symlink()
+        if (not re.fullmatch(r"(daily|predeploy)-[0-9TZ-]+[0-9a-f]{8}\.dump\.age", str(meta["file"]))
+                or path.parent != self.directory or path.is_symlink() or not path.is_file()
                 or path.stat().st_size != meta["bytes"] or digest(path) != meta["sha256"]):
-            raise RuntimeError("Backup checksum mismatch")
+            raise RuntimeError("Backup checksum or encrypted format mismatch")
+        self.decrypt_dump(path, "--list")
         token = pending["token"]
         if not re.fullmatch(r"[a-f0-9]{16}", token):
             raise ValueError("Invalid rollback token")
@@ -241,8 +341,7 @@ class Agent:
             # Only our own recovery database, uniquely named by the persisted transaction.
             self.db("dropdb", "-U", DB, recovery)
         self.db("createdb", "-U", DB, recovery)
-        with path.open("rb") as stream:
-            self.db("pg_restore", "--exit-on-error", "-U", DB, "-d", recovery, stdin=stream)
+        self.decrypt_dump(path, "--exit-on-error", "-U", DB, "-d", recovery)
         self.db("psql", "-U", DB, "-d", recovery, "-v", "ON_ERROR_STOP=1", "-c",
                 "SELECT COUNT(*) FROM django_migrations; SELECT COUNT(*) FROM market_booking;")
         # No forced disconnection: concurrent external sessions cause safe failure.
@@ -308,6 +407,8 @@ class Agent:
             raise RuntimeError("Legacy adoption requires PostgreSQL 16")
 
     def deploy(self, candidate):
+        if candidate != self.verified_candidate:
+            raise RuntimeError("Candidate lacks verified provenance and manual approval")
         self.verify()
         if self.adopt_legacy and not self.state.get("current"):
             if self.current_topology() != ("web", "api"):
@@ -339,7 +440,7 @@ class Agent:
         self.record()
         print(f"Deployed {candidate['commit']} to {self.channel}", flush=True)
 
-    def sync(self, retry=False):
+    def sync(self, retry=False, approved_commit=None):
         if self.state.get("pending"):
             raise RuntimeError("Interrupted deployment/rollback. Run --rollback after inspection.")
         self.verify()
@@ -350,7 +451,7 @@ class Agent:
             self.backup("daily")
             self.state["backup_day"] = day
             self.record()
-        candidate = self.read_release()
+        candidate = self.read_release(approved_commit=approved_commit)
         if candidate == self.state.get("current"):
             print("Already current")
             return
@@ -370,7 +471,10 @@ def main():
     mode.add_argument("--rollback", action="store_true")
     mode.add_argument("--status", action="store_true")
     mode.add_argument("--retry", action="store_true")
+    parser.add_argument("--approve-commit", help="Explicit reviewed full release SHA; no unattended sync")
     args = parser.parse_args()
+    if not (args.status or args.rollback) and not re.fullmatch(r"[0-9a-f]{40}", args.approve_commit or ""):
+        parser.error("Sync requires explicit --approve-commit with a reviewed full SHA")
     project = args.project or ("kazy-staging" if args.channel == "staging" else "kazy")
     if args.adopt_legacy and (not args.project or not args.env_file):
         parser.error("--adopt-legacy requires explicit --project and --env-file")
@@ -395,7 +499,7 @@ def main():
         elif args.rollback:
             agent.rollback()
         else:
-            agent.sync(args.retry)
+            agent.sync(args.retry, args.approve_commit)
     finally:
         lock.unlink()
 

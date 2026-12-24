@@ -1,3 +1,5 @@
+> **Suspensão de segurança:** instruções operacionais históricas. Não executar até autorização e encerramento da investigação Defender; ver [Security Hardening](22-security-hardening.md).
+
 # Kazy — Local Docker deployment and DevOps
 Development / fictional data only. Covers the React Native Expo Web build, Django REST Framework (Sprint 3), PostgreSQL and automated validation. No cloud account or paid third-party service is configured.
 
@@ -10,7 +12,7 @@ Development / fictional data only. Covers the React Native Expo Web build, Djang
 ```powershell
 git clone -b feature/docker-local-ci https://github.com/sornu87/Kazy.git
 cd Kazy
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local.ps1 -Action Up -OpenBrowser
+powershell -NoProfile -File .\scripts\local.ps1 -Action Up -OpenBrowser
 ```
 If you already cloned the repository, work in that clone after fetching the branch and committing/stashing any local changes.
 The process-only execution policy applies to this reviewed project script, not Windows' permanent security policy.
@@ -50,12 +52,12 @@ Expo build URL is relative `/api/v1`, so the browser sends requests to the same 
 ## 4. Daily operations (PowerShell)
 Run scripts with the same reviewed-project invocation (example):
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local.ps1 -Action Status
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local.ps1 -Action Test
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local.ps1 -Action Logs
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local.ps1 -Action Backup
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local.ps1 -Action Update
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local.ps1 -Action Stop
+powershell -NoProfile -File .\scripts\local.ps1 -Action Status
+powershell -NoProfile -File .\scripts\local.ps1 -Action Test
+powershell -NoProfile -File .\scripts\local.ps1 -Action Logs
+powershell -NoProfile -File .\scripts\local.ps1 -Action Backup
+powershell -NoProfile -File .\scripts\local.ps1 -Action Update
+powershell -NoProfile -File .\scripts\local.ps1 -Action Stop
 ```
 - Up: build, migrate, start, wait, health-check. Stop: removes containers, **retains data**.
 - Update: requires a clean source tree, backs up the DB, pulls the current tracked branch using fast-forward only, rebuilds, applies migrations and checks readiness. It does not merge or switch branches; on failure inspect logs, restore from backup if migration changes are incompatible. No automatic database rollback. Back up/retain the separate .env document key securely; losing the key makes encrypted files unrecoverable.

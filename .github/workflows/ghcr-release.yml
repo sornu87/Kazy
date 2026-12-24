@@ -10,6 +10,46 @@ concurrency:
   group: ghcr-channel-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  python-lock-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Produce candidate hash lock for human review if absent
+        if: hashFiles('backend/requirements.lock') == ''
+        run: |
+          python -m pip install pip-tools==7.5.2
+          pip-compile --generate-hashes --output-file "$RUNNER_TEMP/requirements.lock" backend/requirements.txt
+          cat "$RUNNER_TEMP/requirements.lock"
+          echo 'Review and commit the candidate lock; publishing remains blocked.'
+          exit 1
+      - name: Verify committed lock
+        if: hashFiles('backend/requirements.lock') != ''
+        run: python -m pip install --require-hashes -r backend/requirements.lock
+  security-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Validate security invariants and scan tracked source
+        run: |
+          python scripts/security-gate.py
+          sudo apt-get update
+          sudo apt-get install -y clamav clamav-freshclam
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam
+          git archive --format=tar HEAD > "$RUNNER_TEMP/kazy-source.tar"
+          mkdir "$RUNNER_TEMP/kazy-scanned-source"
+          tar -xf "$RUNNER_TEMP/kazy-source.tar" -C "$RUNNER_TEMP/kazy-scanned-source"
+          clamscan --recursive --infected --alert-encrypted=yes "$RUNNER_TEMP/kazy-scanned-source"
   integration:
     uses: ./.github/workflows/integration.yml
   reliability:
@@ -17,47 +57,82 @@ jobs:
   agent-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      KAZY_DISPOSABLE_REHEARSAL: ${{ github.run_id }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
       - run: python -m unittest discover -s scripts/tests -v
+      - name: Prepare disposable encrypted backup identity
+        run: |
+          sudo apt-get update && sudo apt-get install -y age
+          umask 077
+          age-keygen -o "$RUNNER_TEMP/kazy-rehearsal.agekey" >/dev/null 2>&1
+          echo "KAZY_BACKUP_IDENTITY=$RUNNER_TEMP/kazy-rehearsal.agekey" >> "$GITHUB_ENV"
       - name: Real Docker backup and rollback rehearsal
         run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test -z "$(docker ps -aq --filter label=com.docker.compose.project=kazy-staging)"
+          test -z "$(docker volume ls -q --filter label=com.docker.compose.project=kazy-staging)"
           python scripts/init-staging.py
-          docker compose -p kazy-staging --env-file .env.staging -f compose.yaml -f compose.staging.yaml up -d --build --wait --wait-timeout 180
+          python - <<'PY'
+          import json, os, pathlib
+          pathlib.Path('ci-rehearsal.yaml').write_text(json.dumps({
+              'services': {s: {'labels': {'org.kazy.ci.rehearsal': os.environ['GITHUB_RUN_ID']},
+                               **({'environment': {'KAZY_PUSH_MODE': 'disabled', 'KAZY_SMS_BACKEND': 'disabled'}} if s in ('api','worker') else {})}
+                           for s in ('db','api','worker','web')},
+              'networks': {'default': {'internal': True}}
+          }))
+          PY
+          docker compose -p kazy-staging --env-file .env.staging -f compose.yaml -f compose.staging.yaml -f ci-rehearsal.yaml up -d --build --wait --wait-timeout 180
           python scripts/tests/docker-rollback.py
       - name: Collect disposable rehearsal logs
         if: failure()
-        run: docker compose -p kazy-staging --env-file .env.staging -f compose.yaml -f compose.staging.yaml logs --no-color --tail 100
+        run: test -f ci-rehearsal.yaml && docker compose -p kazy-staging --env-file .env.staging -f compose.yaml -f compose.staging.yaml -f ci-rehearsal.yaml logs --no-color --tail 100
       - if: always()
-        run: docker compose -p kazy-staging --env-file .env.staging -f compose.yaml -f compose.staging.yaml down -v
+        run: |
+          if test "$RUNNER_ENVIRONMENT" = github-hosted && test -f ci-rehearsal.yaml; then
+            docker compose -p kazy-staging --env-file .env.staging -f compose.yaml -f compose.staging.yaml -f ci-rehearsal.yaml down -v
+          fi
   legacy-zip-adoption:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      KAZY_DISPOSABLE_REHEARSAL: ${{ github.run_id }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
+      - name: Prepare disposable encrypted backup identity
+        run: |
+          sudo apt-get update && sudo apt-get install -y age
+          umask 077
+          age-keygen -o "$RUNNER_TEMP/kazy-zip.agekey" >/dev/null 2>&1
+          echo "KAZY_BACKUP_IDENTITY=$RUNNER_TEMP/kazy-zip.agekey" >> "$GITHUB_ENV"
       - name: Rehearse ZIP legacy data migrations, rollback and fresh isolated staging
         run: python scripts/tests/docker-legacy-zip.py
   publish:
-    needs: [integration, reliability, agent-tests, legacy-zip-adoption]
+    needs: [python-lock-review, security-gate, integration, reliability, agent-tests, legacy-zip-adoption]
     if: >-
       always() && !cancelled() && github.event_name == 'push' &&
-      needs.integration.result == 'success' && needs.agent-tests.result == 'success' &&
+      needs.python-lock-review.result == 'success' && needs.security-gate.result == 'success' && needs.integration.result == 'success' && needs.agent-tests.result == 'success' &&
       needs.reliability.result == 'success' && needs.legacy-zip-adoption.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - id: names
         shell: bash
         run: |
@@ -68,30 +143,65 @@ jobs:
             refs/heads/feature/ghcr-local-sync) echo "channel=preview-pr11" >> "$GITHUB_OUTPUT";;
             *) echo "No publishing channel for this ref" >&2; exit 1;;
           esac
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: api
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: ./backend
+          build-args: REQUIRE_LOCK=1
           platforms: linux/amd64
           push: true
+          sbom: true
+          provenance: mode=max
           tags: ${{ steps.names.outputs.base }}-api:sha-${{ github.sha }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
       - id: web
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: mobile-app/Dockerfile
           target: web
           platforms: linux/amd64
           push: true
+          sbom: true
+          provenance: mode=max
           tags: ${{ steps.names.outputs.base }}-web:sha-${{ github.sha }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+      - name: Scan api image by immutable digest
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
+        with:
+          image-ref: ${{ steps.names.outputs.base }}-api@${{ steps.api.outputs.digest }}
+          format: table
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          scanners: vuln,secret
+          ignore-unfixed: false
+      - name: Scan web image by immutable digest
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
+        with:
+          image-ref: ${{ steps.names.outputs.base }}-web@${{ steps.web.outputs.digest }}
+          format: table
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          scanners: vuln,secret
+          ignore-unfixed: false
+      - name: Attest API image
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-name: ${{ steps.names.outputs.base }}-api
+          subject-digest: ${{ steps.api.outputs.digest }}
+          push-to-registry: true
+      - name: Attest web image
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-name: ${{ steps.names.outputs.base }}-web
+          subject-digest: ${{ steps.web.outputs.digest }}
+          push-to-registry: true
       - name: Verify the exact published images before updating channel
         env:
           KAZY_API_IMAGE: ${{ steps.names.outputs.base }}-api@${{ steps.api.outputs.digest }}
@@ -114,7 +224,8 @@ jobs:
           docker run --rm --entrypoint python "$KAZY_API_IMAGE" -m pip list --format freeze > /tmp/kazy-api-requirements.txt
           python -m pip install pip-audit
           python -m pip_audit -r /tmp/kazy-api-requirements.txt --no-deps
-      - name: Publish atomic release pointer last
+      - name: Build immutable release candidate (not channel)
+        id: pointer
         env:
           BASE: ${{ steps.names.outputs.base }}
           CHANNEL: ${{ steps.names.outputs.channel }}
@@ -131,9 +242,35 @@ jobs:
               'web': e['BASE']+'-web@'+e['WEB_DIGEST']}))
           PY
           printf 'FROM scratch\nCOPY release.json /release.json\n' > /tmp/kazy-release/Dockerfile
-          docker buildx build --platform linux/amd64 --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --tag "$BASE-release:$CHANNEL" --push /tmp/kazy-release
+          docker buildx build --platform linux/amd64 --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --tag "$BASE-release:sha-$GITHUB_SHA" --metadata-file "$RUNNER_TEMP/pointer.json" --push /tmp/kazy-release
+          digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/pointer.json")
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Attest immutable release candidate
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-name: ${{ steps.names.outputs.base }}-release
+          subject-digest: ${{ steps.pointer.outputs.digest }}
+          push-to-registry: true
+      - name: Verify private provenance before promotion
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ steps.names.outputs.base }}
+          API: ${{ steps.api.outputs.digest }}
+          WEB: ${{ steps.web.outputs.digest }}
+          POINTER: ${{ steps.pointer.outputs.digest }}
+        run: |
+          for ref in "$BASE-api@$API" "$BASE-web@$WEB" "$BASE-release@$POINTER"; do
+            gh attestation verify "oci://$ref" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ghcr-release.yml" --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" --signer-digest "$GITHUB_SHA" --deny-self-hosted-runners --no-public-good
+          done
+      - name: Promote verified immutable release pointer
+        env:
+          BASE: ${{ steps.names.outputs.base }}
+          CHANNEL: ${{ steps.names.outputs.channel }}
+          POINTER: ${{ steps.pointer.outputs.digest }}
+        run: docker buildx imagetools create --prefer-index=false --tag "$BASE-release:$CHANNEL" "$BASE-release@$POINTER"
       - name: Verify published release pointer by pulling it from GHCR
         env:
+          GH_TOKEN: ${{ github.token }}
           CHANNEL: ${{ steps.names.outputs.channel }}
           API_DIGEST: ${{ steps.api.outputs.digest }}
           WEB_DIGEST: ${{ steps.web.outputs.digest }}
@@ -148,7 +285,7 @@ jobs:
           channel = e["CHANNEL"]
           project = "kazy-staging" if channel == "staging" else "kazy"
           agent_channel = "staging" if channel == "staging" else "development"
-          release = sync.Agent(agent_channel, project).read_release(channel=channel)
+          release = sync.Agent(agent_channel, project).read_release(channel=channel, approved_commit=e["GITHUB_SHA"])
           assert release == {"commit": e["GITHUB_SHA"], "api": e["BASE"]+"-api@"+e["API_DIGEST"], "web": e["BASE"]+"-web@"+e["WEB_DIGEST"]}
           print("Verified GHCR release pointer:", release)
           PY

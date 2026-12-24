@@ -13,6 +13,27 @@ def release():
             "web":sync.REGISTRY+"-web@sha256:"+"c"*64}
 
 class SyncTests(unittest.TestCase):
+    def test_unverified_candidate_fails_before_docker(self):
+        with tempfile.TemporaryDirectory() as root:
+            a=self.agent(root)
+            a.verified_candidate=None
+            with self.assertRaisesRegex(RuntimeError,"provenance"):
+                a.deploy(sync.validate_release(release(),"development"))
+            a.verify.assert_not_called()
+
+    def test_manual_sha_required_before_network(self):
+        with tempfile.TemporaryDirectory() as root:
+            a=self.agent(root)
+            with self.assertRaisesRegex(ValueError,"reviewed"):
+                a.read_release()
+            a.run.assert_not_called()
+
+    def test_remote_context_rejected(self):
+        from unittest.mock import patch
+        with patch.dict(sync.os.environ, {"DOCKER_HOST":"tcp://example.invalid:2375"}):
+            with self.assertRaisesRegex(RuntimeError,"overrides"):
+                sync.local_docker_host()
+
     def test_manifest(self):
         self.assertEqual(sync.validate_release(release(),"development")["commit"],"a"*40)
         for change in ({"channel":"staging"},{"commit":"../bad"},{"api":"evil.io/api:latest"},{"web":sync.REGISTRY+"-web:latest"},{"worker":"evil.io/worker:latest"}):
@@ -24,6 +45,7 @@ class SyncTests(unittest.TestCase):
         for name in ("verify","baseline","dc","run","backup","start","restore","expected_ids"):
             setattr(a,name,MagicMock())
         a.baseline.return_value={"api":"local-api","web":"local-web","commit":"old"}
+        a.verified_candidate=sync.validate_release(release(),"development")
         a.backup.return_value={"file":"verified.dump","sha256":"abc","bytes":42}
         return a
 
