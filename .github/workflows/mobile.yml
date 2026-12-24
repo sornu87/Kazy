@@ -23,7 +23,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npx expo install --check
       - run: npm test
-      - run: npx expo export --platform all --output-dir dist
+      - run: npx expo export --clear --platform all --output-dir dist
       - run: npx playwright install --with-deps chromium
       - name: Browser smoke test (all 20 screens)
         run: |

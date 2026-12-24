@@ -30,7 +30,7 @@ jobs:
           KAZY_DEMO_PASSWORD: test-password-123
         run: |
           npm ci --no-audit --no-fund
-          npx expo export --platform web
+          npx expo export --clear --platform web
           npx playwright install --with-deps chromium
           python3 -m http.server 8765 --bind 127.0.0.1 --directory dist &
           pid=$!

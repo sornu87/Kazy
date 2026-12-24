@@ -30,3 +30,4 @@ Autenticação demonstração apenas. Abordagem UX não substitui implementaçã
 
 ## Modo ligado (Sprint 2)
 Defina EXPO_PUBLIC_API_URL antes de iniciar o Expo (exemplo em .env.example). Login, catálogo, profissionais, cotação, reservas, estados, moradas e mensagens utilizam o backend. Não há troca de papel local neste modo: logout e login da outra conta seed. Consulte ../docs/14-sprint-2.md. Sem configuração mantém-se o protótipo visual offline.
+Ao alternar entre modo ligado e offline, reinicie Metro com `npx expo start --clear`. Para export, use `npx expo export --clear` e defina ou remova explicitamente a variável: Metro pode reutilizar cache de ambiente de outra compilação.
