@@ -49,6 +49,8 @@ jobs:
           PY
           echo 'Review and commit the candidate lock; publishing remains blocked.'
           exit 1
+      - name: Hold publication until the reviewed musl lock is committed
+        run: test -s backend/requirements-alpine.lock
       - name: Verify committed lock
         if: hashFiles('backend/requirements.lock') != ''
         run: |
@@ -213,6 +215,7 @@ jobs:
           scanners: vuln,secret
           ignore-unfixed: false
       - name: Scan web image by immutable digest
+        if: ${{ !cancelled() && steps.api.outcome == 'success' && steps.web.outcome == 'success' }}
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
         with:
           image-ref: ${{ steps.names.outputs.base }}-web@${{ steps.web.outputs.digest }}

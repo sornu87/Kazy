@@ -1,0 +1,90 @@
+name: Container remediation preflight
+on:
+  push:
+    branches: [feature/ghcr-local-sync]
+    paths: ['.github/workflows/container-remediation-probe.yml']
+permissions:
+  contents: read
+jobs:
+  musl-lock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Resolve exact existing versions for supported Alpine Python
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir "$RUNNER_TEMP/kazy-input" "$RUNNER_TEMP/kazy-musl-wheels"
+          sed -n 's/ --hash=sha256:.*$//p' backend/requirements.lock > "$RUNNER_TEMP/kazy-input/versions.txt"
+          docker run --rm --platform linux/amd64 --cap-drop ALL --security-opt no-new-privileges \
+            -v "$RUNNER_TEMP/kazy-input:/input:ro" -v "$RUNNER_TEMP/kazy-musl-wheels:/wheels" \
+            python:3.12-alpine@sha256:3ed2b2d6f92e4b4fce1ae0ea0e6759f05799626387ec288962e947565ab7d3dc \
+            python -m pip --isolated download --index-url https://pypi.org/simple --only-binary=:all: --no-cache-dir --dest /wheels -r /input/versions.txt
+          python - <<'PY'
+          import email, hashlib, os, pathlib, re, zipfile
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])
+          expected=dict(line.split('==',1) for line in (root/'kazy-input/versions.txt').read_text().splitlines())
+          actual={}
+          for path in (root/'kazy-musl-wheels').glob('*.whl'):
+              with zipfile.ZipFile(path) as archive:
+                  entries=[n for n in archive.namelist() if n.endswith('.dist-info/METADATA')]
+                  assert len(entries)==1
+                  meta=email.message_from_bytes(archive.read(entries[0]))
+              name=re.sub(r'[-_.]+','-',meta['Name']).lower()
+              version=meta['Version']
+              assert expected.get(name)==version and name not in actual
+              with path.open('rb') as stream:
+                  actual[name]=f'{name}=={version} --hash=sha256:{hashlib.file_digest(stream,"sha256").hexdigest()}'
+          assert actual.keys()==expected.keys(), (actual.keys(), expected.keys())
+          print('KAZY_MUSL_LOCK_BEGIN')
+          print('\n'.join(sorted(actual.values())))
+          print('KAZY_MUSL_LOCK_END')
+          PY
+  alpine-base-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
+        with:
+          image-ref: python:3.12-alpine@sha256:3ed2b2d6f92e4b4fce1ae0ea0e6759f05799626387ec288962e947565ab7d3dc
+          format: table
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          scanners: vuln,secret
+          ignore-unfixed: false
+  web-remediation-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: docker build --platform linux/amd64 --target web -f mobile-app/Dockerfile -t kazy-probe-web:local .
+      - uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
+        with:
+          image-ref: kazy-probe-web:local
+          format: table
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          scanners: vuln,secret
+          ignore-unfixed: false
+  private-attestation-capability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Create synthetic evidence (not a release)
+        run: printf 'Kazy synthetic attestation capability check\n' > "$RUNNER_TEMP/attestation-probe.txt"
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
+        with:
+          subject-path: ${{ runner.temp }}/attestation-probe.txt
+      - name: Verify private provenance of synthetic file
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh attestation verify "$RUNNER_TEMP/attestation-probe.txt" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/container-remediation-probe.yml" --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" --signer-digest "$GITHUB_SHA" --deny-self-hosted-runners --no-public-good
