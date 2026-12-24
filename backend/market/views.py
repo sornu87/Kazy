@@ -7,6 +7,7 @@ from django.utils import timezone
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 from rest_framework.exceptions import PermissionDenied, ValidationError
+from . import finance as f
 from .models import Profile, Category, Service, Provider, Address, Quote, Booking, BookingEvent, Message
 from .serializers import QuoteInput, BookingInput, AddressSerializer, MessageInput
 
@@ -65,7 +66,7 @@ def quotes(request):
     require(request.user,"client")
     d=payload(QuoteInput,request)
     s=get_object_or_404(Service,pk=d["service"],active=True,category__active=True)
-    p=get_object_or_404(Provider,pk=d["provider"],approved=True,available=True,user__is_active=True,categories=s.category)
+    p=get_object_or_404(Provider,pk=d["provider"],approved=True,available=True,user__is_active=True,user__profile__phone_verified=True,categories=s.category)
     q=Quote.objects.create(client=request.user,service=s,provider=p,hours=d["hours"],rate_minor=s.rate_minor,total_minor=s.rate_minor*d["hours"],expires_at=timezone.now()+timedelta(minutes=15))
     return Response({"id":q.id,"currency":"MZN","rateMinor":q.rate_minor,"totalMinor":q.total_minor,"hours":q.hours,"expires_at":q.expires_at},status=201)
 def scoped(user):
@@ -73,7 +74,8 @@ def scoped(user):
 def booking_data(b,user):
     assigned=b.provider.user_id==user.id
     local=timezone.localtime(b.starts_at)
-    return {"id":str(b.id),"service":b.quote.service.name,"provider_id":b.provider_id,"professional":b.provider.name,"customer":b.client.first_name if not assigned or b.status!="REQUESTED" else "Cliente Kazy","date":local.date().isoformat(),"time":local.strftime("%H:%M"),"address":"" if assigned and b.status in ["REQUESTED","DECLINED","CANCELLED"] else b.address,"notes":"" if assigned and b.status in ["REQUESTED","DECLINED","CANCELLED"] else b.notes,"status":b.status,"method":b.method,"photo":b.quote.service.category.image,"quote":{"currency":"MZN","totalMinor":b.quote.total_minor,"rateMinor":b.quote.rate_minor,"hours":b.quote.hours},"paymentStatus":"SIMULATED" if b.method=="mock" else "PENDING_CASH"}
+    payment=f.payment_for(b) if b.method in ("mpesa","emola") else None
+    return {"id":str(b.id),"service":b.quote.service.name,"provider_id":b.provider_id,"professional":b.provider.name,"customer":b.client.first_name if not assigned or b.status!="REQUESTED" else "Cliente Kazy","date":local.date().isoformat(),"time":local.strftime("%H:%M"),"address":"" if assigned and b.status in ["REQUESTED","DECLINED","CANCELLED"] else b.address,"notes":"" if assigned and b.status in ["REQUESTED","DECLINED","CANCELLED"] else b.notes,"status":b.status,"method":b.method,"photo":b.quote.service.category.image,"quote":{"currency":"MZN","totalMinor":b.quote.total_minor,"rateMinor":b.quote.rate_minor,"hours":b.quote.hours},"paymentStatus":payment.status if payment else ("SIMULATED" if b.method=="mock" else "PENDING_CASH"),"payment":f.payment_data(payment) if payment else None}
 @api_view(["GET","POST"])
 def bookings(request):
     if request.method=="GET":
@@ -101,6 +103,7 @@ def bookings(request):
         if Booking.objects.filter(provider=p,status__in=ACTIVE,starts_at__lt=end,ends_at__gt=start).exists(): return fail("Horário já reservado.")
         b=Booking.objects.create(client=request.user,provider=p,quote=q,address=addr.text,notes=d["notes"],starts_at=start,ends_at=end,method=d["method"],idempotency_key=key)
         BookingEvent.objects.create(booking=b,actor=request.user,status=b.status)
+        if b.method in ("mpesa","emola"):f.start_payment(b)
         return Response(booking_data(b,request.user),status=201)
 @api_view(["GET"])
 def booking_detail(request,pk):
@@ -121,6 +124,7 @@ def action(request,pk,operation):
             source,target=TRANSITIONS[operation]
             if b.status!=source: return fail("Estado inválido.")
         b.status=target;b.save(update_fields=["status"])
+        f.on_booking_transition(b,target)
         BookingEvent.objects.create(booking=b,actor=request.user,status=target)
         return Response(booking_data(b,request.user))
 @api_view(["GET","POST"])

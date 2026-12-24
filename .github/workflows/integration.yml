@@ -19,6 +19,7 @@ jobs:
       # Isolated CI only; fake SMS, fake numbers, no real credentials or service endpoints.
       KAZY_SMS_BACKEND: development
       KAZY_DEV_OTP: '1'
+      KAZY_FINANCE_SANDBOX: '1'
       KAZY_DEV_OTP_COOLDOWN: '0'
       KAZY_SEED_DEMO: '1'
       KAZY_DEMO_PASSWORD: test-password-123
@@ -52,10 +53,10 @@ jobs:
           node tests/api-smoke.cjs
       - name: Verify database persists after deployment restart
         run: |
-          docker compose exec -T api python manage.py shell -c "from market.models import Booking; assert Booking.objects.filter(status='COMPLETED').count() == 1"
+          docker compose exec -T api python manage.py shell -c "from market.models import Booking, Payment, Payout; assert Booking.objects.filter(status='COMPLETED').count() == 1; assert Payment.objects.filter(status='SUCCEEDED', released=True, reconciled=True).count() == 1; assert Payout.objects.filter(status='REQUESTED').count() == 1"
           docker compose down
           docker compose up -d --wait --wait-timeout 180
-          docker compose exec -T api python manage.py shell -c "from market.models import Booking; assert Booking.objects.filter(status='COMPLETED').count() == 1; print('Persistent booking verified after restart')"
+          docker compose exec -T api python manage.py shell -c "from market.models import Booking, Payment, Payout; assert Booking.objects.filter(status='COMPLETED').count() == 1; assert Payment.objects.filter(status='SUCCEEDED', released=True, reconciled=True).count() == 1; assert Payout.objects.filter(status='REQUESTED').count() == 1; print('Persistent booking verified after restart')"
       - name: Collect development logs on failure
         if: failure()
         run: docker compose logs --no-color --tail 200

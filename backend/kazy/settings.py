@@ -72,3 +72,9 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME":"django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME":"django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
+
+# No external financial calls; only explicit development sandbox and provisional commission.
+KAZY_FINANCE_SANDBOX = DEBUG and os.environ.get("KAZY_FINANCE_SANDBOX","0")=="1"
+KAZY_COMMISSION_BPS = int(os.environ.get("KAZY_COMMISSION_BPS","1000"))
+if not 0 <= KAZY_COMMISSION_BPS <= 10000:
+    raise ValueError("KAZY_COMMISSION_BPS must be 0..10000")

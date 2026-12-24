@@ -66,7 +66,7 @@ class Booking(models.Model):
     starts_at = models.DateTimeField()
     ends_at = models.DateTimeField()
     status = models.CharField(max_length=20, default="REQUESTED")
-    method = models.CharField(max_length=10, choices=[("mock","Mock"),("cash","Cash")])
+    method = models.CharField(max_length=10, choices=[("mock","Mock"),("cash","Cash"),("mpesa","M-Pesa"),("emola","e-Mola")])
     idempotency_key = models.CharField(max_length=100)
     created_at = models.DateTimeField(auto_now_add=True)
     class Meta:
@@ -143,3 +143,7 @@ class IdentityEvent(models.Model):
     actor = models.ForeignKey(settings.AUTH_USER_MODEL,null=True,on_delete=models.SET_NULL,related_name="+")
     action = models.CharField(max_length=50)
     created_at = models.DateTimeField(auto_now_add=True)
+
+# Import financial models so Django discovers them and generates migrations.
+from .finance_models import (Payment, GatewayEvent, StatementEntry, Journal, LedgerEntry,
+                             Payout, PayoutApproval, ReconciliationRun, FinanceAudit)
