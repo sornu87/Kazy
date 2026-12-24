@@ -5,7 +5,7 @@ O mecanismo de sincronização automática no Windows está suspenso após a det
 ## Fluxo
 - PRs testam sem publicar. A branch do PR #11 só pode publicar o canal de ensaio preview-pr11; o CLI local aceita apenas development e staging.
 - O pipeline verifica integração, recuperação, ensaios sintéticos, análise estática de código, auditoria de dependências e análise de imagens. As imagens por digest e o manifesto requerem atestados privados de proveniência. Se o serviço de atestados não estiver disponível, nenhuma promoção do ponteiro ocorre.
-- Antes de iniciar a fase de publicação, deve existir lock Python revisto com hashes. O workflow não deve inferir autorização de deployment a partir de checks verdes.
+- O lock Python com hashes SHA-256 das wheels Linux x86_64 / CPython 3.12 é obrigatório e testado em CI. O workflow não deve inferir autorização de deployment a partir de checks verdes.
 - Development e Staging preservam a independência das bases de dados e dos volumes. Não se criam ou promovem branches neste sprint.
 
 ## Operação futura (não autorizada neste momento)
