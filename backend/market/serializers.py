@@ -12,7 +12,7 @@ class BookingInput(serializers.Serializer):
     date = serializers.DateField()
     time = serializers.TimeField()
     notes = serializers.CharField(max_length=200,allow_blank=True,default="")
-    method = serializers.ChoiceField(choices=["mock","cash"])
+    method = serializers.ChoiceField(choices=["mock","cash","mpesa","emola"])
 
 class AddressSerializer(serializers.ModelSerializer):
     class Meta:

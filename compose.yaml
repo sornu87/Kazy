@@ -17,6 +17,8 @@ services:
     build: ./backend
     environment:
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-local-development-only-not-for-production}
+      KAZY_FINANCE_SANDBOX: ${KAZY_FINANCE_SANDBOX:-1}
+      KAZY_COMMISSION_BPS: ${KAZY_COMMISSION_BPS:-1000}
       KAZY_SEED_DEMO: ${KAZY_SEED_DEMO:-0}
       KAZY_DEMO_PASSWORD: ${KAZY_DEMO_PASSWORD:-}
       KAZY_SIGNUP_ENABLED: ${KAZY_SIGNUP_ENABLED:-1}
