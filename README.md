@@ -39,3 +39,6 @@ Nenhuma conta, credencial, dados pessoais reais, integração financeira ou publ
 
 ## Incremento mobile — 20 telas
 Consultar [Mobile Expo](mobile-app/README.md) e [documentação do incremento](docs/13-mobile.md). Aplicação de demonstração sem ligação ao backend de negócio.
+
+## Sprint 2 — frontend ligado à API
+Consulte [guia Sprint 2](docs/14-sprint-2.md) e [contrato implementado](contracts/sprint2-api.md) para configurar Expo, Django REST Framework e PostgreSQL localmente. Desenvolvimento com dados fictícios, sem pagamentos reais.

@@ -28,6 +28,8 @@ jobs:
           set -eu
           curl --fail --silent --show-error --retry 30 --retry-all-errors --retry-delay 2 --max-time 5 http://127.0.0.1:8000/api/v1/health
           docker compose exec -T api python manage.py check --database default
+          docker compose exec -T api python manage.py test tests
+          docker compose exec -T api python manage.py makemigrations --check --dry-run
           docker compose exec -T api python manage.py shell -c "from django.db import connection; c=connection.cursor(); c.execute('SELECT 1'); assert c.fetchone() == (1,); c.close(); print('PostgreSQL connection OK')"
       - name: Collect development logs on failure
         if: failure()

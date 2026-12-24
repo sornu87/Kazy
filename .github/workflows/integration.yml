@@ -1,0 +1,41 @@
+name: Sprint 2 full-stack integration
+on:
+  push:
+    paths: ['backend/**','mobile-app/**','compose.yaml','.github/workflows/integration.yml']
+  pull_request:
+    paths: ['backend/**','mobile-app/**','compose.yaml','.github/workflows/integration.yml']
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile-app/package-lock.json
+      - name: PostgreSQL and Django
+        run: |
+          KAZY_CORS_ORIGINS=http://127.0.0.1:8765 docker compose up --build -d
+          curl --fail --retry 30 --retry-all-errors --retry-delay 2 http://127.0.0.1:8000/api/v1/health
+          docker compose exec -T -e KAZY_DEMO_PASSWORD=test-password-123 api python manage.py seed_demo
+          docker compose exec -T api python manage.py test tests
+      - name: Build and browser-test linked mobile app
+        working-directory: mobile-app
+        env:
+          EXPO_PUBLIC_API_URL: http://127.0.0.1:8000/api/v1
+          KAZY_DEMO_PASSWORD: test-password-123
+        run: |
+          npm ci --no-audit --no-fund
+          npx expo export --platform web
+          npx playwright install --with-deps chromium
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory dist &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          curl --fail --retry 15 --retry-all-errors http://127.0.0.1:8765
+          node tests/api-smoke.cjs
+      - if: always()
+        run: docker compose down -v

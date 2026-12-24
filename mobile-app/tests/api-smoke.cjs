@@ -1,0 +1,20 @@
+// Against seeded development stack; never run against production.
+const assert=require('node:assert/strict');
+const {chromium}=require('playwright');
+(async()=>{
+ const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--no-sandbox']});
+ const page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true});
+ const errors=[];page.on('pageerror',e=>errors.push(String(e)));
+ const click=async(t)=>page.getByText(t,{exact:true}).first().click();
+ const button=async(t)=>page.getByRole('button',{name:t,exact:true}).first().click();
+ const visible=async(t)=>page.getByText(t,{exact:true}).first().waitFor({timeout:15000});
+ const login=async(number)=>{await page.getByLabel('Telefone +258').fill(number);await page.getByLabel('Palavra-passe').fill(process.env.KAZY_DEMO_PASSWORD||'test-password-123');await button('Entrar')};
+ try{
+  await page.goto(process.env.WEB_URL||'http://127.0.0.1:8765');await button('Começar');await login('840000001');await visible('Olá, Nurdine');
+  await click('Ver tudo');await click('Limpeza');await visible('Profissionais de limpeza em Maputo');await button('Ver perfil');await visible('Albertina M.');await button('Reservar agora');await button('Continuar');await button('Continuar');await button('Continuar');await visible('Pagamento');await button('Confirmar reserva');await visible('Pedido recebido');
+  await button('Ver reserva');await visible('Minhas reservas');await page.getByRole('tab',{name:'Perfil'}).click();await button('Terminar sessão');await visible('Entrar na sua conta');
+  await login('840000004');await visible('Serviços concluídos');await page.getByRole('tab',{name:'Trabalhos'}).click();await button('Aceitar');await click('Agendados');await button('Iniciar serviço');await button('Concluir serviço');await click('Histórico');await visible('Concluída');
+  await page.getByRole('tab',{name:'Perfil'}).click();await button('Terminar sessão');await visible('Entrar na sua conta');await login('840000001');await visible('Olá, Nurdine');await page.getByRole('tab',{name:'Reservas'}).click();await click('Concluídas');await visible('Concluída');
+  assert.deepEqual(errors,[]);console.log('PASS Expo → API → database: separate client/provider logins, booking, accept, start, complete and persisted history.');
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

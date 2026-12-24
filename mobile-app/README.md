@@ -27,3 +27,6 @@ Design responsivo em vez de pixel fixo: scroll/áreas seguras, ícones nativos e
 `npm test`: oito testes de domínio, regras, calendário e catálogo. `npx expo install --check` verifica dependências. Export all valida bundles web, Android, iOS. `tests/visual-smoke.cjs` é um smoke test Playwright das 20 rotas e jornada cliente-profissional; instalar Chromium via `npx playwright install chromium` e servir export web em http://127.0.0.1:8765. CI executa estas etapas.
 ## Limitações
 Autenticação demonstração apenas. Abordagem UX não substitui implementação de FRs em Django, matching/pagamentos, disponibilidade real, regras de privacidade, revisão de assets e testes físicos. Não usar credenciais reais. Não reivindicar conformidade de acessibilidade ou prontidão para produção.
+
+## Modo ligado (Sprint 2)
+Defina EXPO_PUBLIC_API_URL antes de iniciar o Expo (exemplo em .env.example). Login, catálogo, profissionais, cotação, reservas, estados, moradas e mensagens utilizam o backend. Não há troca de papel local neste modo: logout e login da outra conta seed. Consulte ../docs/14-sprint-2.md. Sem configuração mantém-se o protótipo visual offline.
