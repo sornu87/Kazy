@@ -8,7 +8,7 @@ from rest_framework.parsers import MultiPartParser,FormParser
 from rest_framework.exceptions import PermissionDenied,ValidationError
 from rest_framework.response import Response
 from cryptography.fernet import Fernet,InvalidToken
-from .models import Provider,Verification,VerificationDocument,Category
+from .models import Provider,Verification,VerificationDocument,Category,Booking,PortalEvent
 from .security import audit
 
 KINDS={"BI","NUIT","ADDRESS"}
@@ -86,7 +86,7 @@ def document(request,pk,kind):
 @api_view(["POST"])
 def decide(request,pk,decision):
     reviewer(request)
-    if decision not in ["approve","reject","suspend"]:raise ValidationError("Decisão inválida.")
+    if decision not in ["approve","reject","suspend","reinstate"]:raise ValidationError("Decisão inválida.")
     reason=request.data.get("reason","")
     if not isinstance(reason,str) or len(reason)>240 or (decision!="approve" and not reason.strip()):raise ValidationError("Motivo obrigatório (até 240 caracteres).")
     with transaction.atomic():
@@ -94,7 +94,11 @@ def decide(request,pk,decision):
         v,_=Verification.objects.get_or_create(provider=p)
         if decision=="suspend":
             if v.status!="APPROVED":return Response({"detail":"Estado inválido."},status=409)
+            if Booking.objects.filter(provider=p,status__in=["REQUESTED","CONFIRMED","IN_PROGRESS"]).exists():return Response({"detail":"Resolva reservas activas antes de suspender."},status=409)
             v.status="SUSPENDED"
+        elif decision=="reinstate":
+            if v.status!="SUSPENDED" or not p.user.is_active or not p.user.profile.phone_verified:return Response({"detail":"Estado inválido."},status=409)
+            v.status="APPROVED"
         elif v.status!="SUBMITTED":return Response({"detail":"Estado inválido."},status=409)
         elif decision=="approve":
             ids=request.data.get("categories")
@@ -106,4 +110,5 @@ def decide(request,pk,decision):
         p.approved=v.status=="APPROVED";p.available=False;p.save(update_fields=["approved","available"])
         v.reason=reason;v.reviewed_by=request.user;v.save()
         audit("verification_"+decision,p.user,request.user)
+        PortalEvent.objects.create(actor=request.user,action="verification_"+decision,target=p.pk,reason=reason or "Verificação aprovada")
         return Response(summary(v))

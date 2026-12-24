@@ -147,3 +147,14 @@ class IdentityEvent(models.Model):
 # Import financial models so Django discovers them and generates migrations.
 from .finance_models import (Payment, GatewayEvent, StatementEntry, Journal, LedgerEntry,
                              Payout, PayoutApproval, ReconciliationRun, FinanceAudit)
+
+class PortalEvent(models.Model):
+    """Operator actions with mandatory reason; no API permits editing or deleting."""
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    action = models.CharField(max_length=40)
+    target = models.CharField(max_length=80)
+    reason = models.CharField(max_length=240)
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        permissions = [("manage_portal", "Can manage customers and bookings in Kazy portal")]
+        indexes = [models.Index(fields=["target","created_at"])]

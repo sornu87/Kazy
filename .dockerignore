@@ -1,0 +1,11 @@
+**
+!mobile-app/
+!mobile-app/**
+!admin-portal/
+!admin-portal/**
+mobile-app/node_modules/
+mobile-app/.expo/
+mobile-app/dist/
+mobile-app/.env*
+admin-portal/node_modules/
+admin-portal/.env*
