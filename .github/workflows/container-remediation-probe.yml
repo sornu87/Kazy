@@ -18,7 +18,7 @@ jobs:
           test "$RUNNER_ENVIRONMENT" = github-hosted
           mkdir "$RUNNER_TEMP/kazy-input" "$RUNNER_TEMP/kazy-musl-wheels"
           sed -n 's/ --hash=sha256:.*$//p' backend/requirements.lock > "$RUNNER_TEMP/kazy-input/versions.txt"
-          docker run --rm --platform linux/amd64 --cap-drop ALL --security-opt no-new-privileges \
+          docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
             -v "$RUNNER_TEMP/kazy-input:/input:ro" -v "$RUNNER_TEMP/kazy-musl-wheels:/wheels" \
             python:3.12-alpine@sha256:3ed2b2d6f92e4b4fce1ae0ea0e6759f05799626387ec288962e947565ab7d3dc \
             python -m pip --isolated download --index-url https://pypi.org/simple --only-binary=:all: --no-cache-dir --dest /wheels -r /input/versions.txt
