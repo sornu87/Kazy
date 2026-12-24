@@ -17,6 +17,8 @@ jobs:
         run: |
           $tokens = $null
           $errors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path "scripts/local.ps1"), [ref]$tokens, [ref]$errors) | Out-Null
-          if ($errors.Count) { $errors | Out-String | Write-Error; exit 1 }
+          foreach ($file in @("scripts/local.ps1", "scripts/install-ghcr-sync.ps1", "scripts/run-ghcr-sync.ps1")) {
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count) { $errors | Out-String | Write-Error; exit 1 }
+          }
           Write-Host "PowerShell deployment syntax valid."

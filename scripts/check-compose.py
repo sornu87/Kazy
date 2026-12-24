@@ -28,3 +28,12 @@ for name in ("api","worker"):
     assert stage[name]["environment"]["KAZY_ENV"] == "staging"
 assert services["worker"]["depends_on"]["api"]["condition"] == "service_healthy"
 print("PASS: worker and loopback-only staging overrides.")
+
+release = yaml.safe_load((root / "compose.ghcr.yaml").read_text())["services"]
+assert release["api"]["image"] == release["worker"]["image"]
+assert all(release[name]["pull_policy"] == "never" for name in ("api","worker","web"))
+rollback = yaml.safe_load((root / "compose.rollback.yaml").read_text())["services"]
+assert set(rollback) == {"worker"}
+assert rollback["worker"]["pull_policy"] == "never"
+assert "KAZY_ROLLBACK_WORKER_IMAGE" in rollback["worker"]["image"]
+print("PASS: shared release backend digest; separate local rollback overlay.")

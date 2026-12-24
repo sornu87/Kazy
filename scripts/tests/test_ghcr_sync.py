@@ -15,16 +15,16 @@ def release():
 class SyncTests(unittest.TestCase):
     def test_manifest(self):
         self.assertEqual(sync.validate_release(release(),"development")["commit"],"a"*40)
-        for change in ({"channel":"staging"},{"commit":"../bad"},{"api":"evil.io/api:latest"},{"web":sync.REGISTRY+"-web:latest"}):
+        for change in ({"channel":"staging"},{"commit":"../bad"},{"api":"evil.io/api:latest"},{"web":sync.REGISTRY+"-web:latest"},{"worker":"evil.io/worker:latest"}):
             with self.assertRaises(ValueError):
                 sync.validate_release(dict(release(),**change),"development")
 
     def agent(self, root):
         a=sync.Agent("development","kazy",pathlib.Path(root))
-        for name in ("verify","baseline","dc","run","backup","start","restore"):
+        for name in ("verify","baseline","dc","run","backup","start","restore","expected_ids"):
             setattr(a,name,MagicMock())
         a.baseline.return_value={"api":"local-api","web":"local-web","commit":"old"}
-        a.backup.return_value={"file":"verified.dump","sha256":"abc"}
+        a.backup.return_value={"file":"verified.dump","sha256":"abc","bytes":42}
         return a
 
     def test_deploy_success(self):
@@ -71,3 +71,48 @@ class SyncTests(unittest.TestCase):
                 sync.Agent("development","kazy-staging",pathlib.Path(root))
             with self.assertRaises(ValueError):
                 sync.Agent("staging","kazy",pathlib.Path(root))
+
+
+    def test_legacy_baseline_preserves_all_three_and_managed_drift_fails(self):
+        with tempfile.TemporaryDirectory() as root:
+            a=sync.Agent("development","kazy",pathlib.Path(root))
+            ids={name:"sha256:"+char*64 for name,char in zip(sync.SERVICES,"abc")}
+            a.running_ids=MagicMock(return_value=ids)
+            tags={}
+            def docker(*args,**kwargs):
+                if args[1:3]==("image","tag"):
+                    tags[args[4]]=args[3]
+                elif args[1:3]==("image","inspect"):
+                    return tags[args[-1]]
+                else:
+                    raise AssertionError(args)
+            a.run=MagicMock(side_effect=docker)
+            old=a.baseline()
+            self.assertNotEqual(old["api"],old["worker"])
+            self.assertEqual(old["image_ids"],ids)
+            self.assertEqual(a.expected_ids(old),ids)
+            a.state["current"]=old
+            a.running_ids.return_value=dict(ids,worker=ids["api"])
+            with self.assertRaisesRegex(RuntimeError,"differ"):
+                a.baseline()
+            tags[old["worker"]]=ids["api"]
+            with self.assertRaisesRegex(RuntimeError,"changed"):
+                a.expected_ids(old)
+
+    def test_release_always_uses_api_for_worker(self):
+        with tempfile.TemporaryDirectory() as root:
+            a=sync.Agent("development","kazy",pathlib.Path(root))
+            a.run=MagicMock(side_effect=["sha256:"+"d"*64,"sha256:"+"e"*64])
+            ids=a.expected_ids(sync.validate_release(release(),"development"))
+            self.assertEqual(ids["api"],ids["worker"])
+            self.assertNotEqual(ids["api"],ids["web"])
+
+    def test_invalid_backup_blocks_restore_before_database_commands(self):
+        with tempfile.TemporaryDirectory() as root:
+            a=sync.Agent("development","kazy",pathlib.Path(root))
+            path=a.directory/"backup.dump"
+            path.write_bytes(b"tampered")
+            a.db=MagicMock()
+            with self.assertRaisesRegex(RuntimeError,"checksum"):
+                a.restore({"backup":{"file":path.name,"bytes":8,"sha256":"0"*64},"token":"a"*16})
+            a.db.assert_not_called()

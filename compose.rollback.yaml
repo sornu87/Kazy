@@ -1,0 +1,6 @@
+# Local-only rollback of a legacy source-built installation.
+# Never used for a GHCR release: published API and worker share one digest.
+services:
+  worker:
+    image: ${KAZY_ROLLBACK_WORKER_IMAGE:?Recorded rollback worker image required}
+    pull_policy: never

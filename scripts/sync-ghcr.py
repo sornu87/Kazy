@@ -43,6 +43,8 @@ def validate_release(data, channel):
     for service in ("api", "web"):
         if not re.fullmatch(re.escape(REGISTRY + "-" + service + "@sha256:") + r"[0-9a-f]{64}", str(data.get(service, ""))):
             raise ValueError("Invalid immutable image reference")
+    if set(data) != {"schema", "channel", "commit", "api", "web"}:
+        raise ValueError("Unexpected release fields; worker must share the API image")
     return {key: data[key] for key in ("commit", "api", "web")}
 
 
@@ -75,6 +77,12 @@ class Agent:
         if images:
             cmd += ["-f", "compose.ghcr.yaml"]
             env.update(KAZY_API_IMAGE=images["api"], KAZY_WEB_IMAGE=images["web"])
+            if "worker" in images:
+                # Only persisted, individually verified local baseline references can
+                # reach this overlay; registry manifests cannot specify a worker.
+                self.expected_ids(images)
+                cmd += ["-f", "compose.rollback.yaml"]
+                env["KAZY_ROLLBACK_WORKER_IMAGE"] = images["worker"]
         return self.run(*cmd, *args, env=env, **kwargs)
 
     def db(self, *args, **kwargs):
@@ -94,19 +102,54 @@ class Agent:
         self.dc("exec", "-T", "web", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/admin/")
         self.dc("exec", "-T", "web", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/v1/ready")
 
-    def baseline(self):
+    def running_ids(self):
         ids = {}
         for service in SERVICES:
             cid = self.dc("ps", "-q", service, capture=True)
+            if not cid or "\n" in cid:
+                raise RuntimeError(f"Expected one running {service}")
             ids[service] = self.run("docker", "inspect", "-f", "{{.Image}}", cid, capture=True)
-        if ids["worker"] != ids["api"]:
-            raise RuntimeError("API/worker differ; reconcile existing stack before adoption")
-        # Unique local tags retain images even if current registry tags move.
+            if not re.fullmatch(r"sha256:[0-9a-f]{64}", ids[service]):
+                raise RuntimeError(f"Invalid image ID for {service}")
+        return ids
+
+    def expected_ids(self, images):
+        expected = {}
+        if "worker" in images:
+            recorded = images.get("image_ids", {})
+            for service in SERVICES:
+                ref = images[service]
+                if not re.fullmatch(r"kazy-rollback-" + re.escape(self.project) + "-" + service
+                                    + r":[a-z0-9-]+", ref):
+                    raise RuntimeError("Invalid local rollback reference")
+                if not re.fullmatch(r"sha256:[a-f0-9]{64}", str(recorded.get(service, ""))):
+                    raise RuntimeError("Missing immutable rollback image ID")
+                expected[service] = self.run("docker", "image", "inspect", "-f", "{{.Id}}", ref, capture=True)
+                if expected[service] != recorded[service]:
+                    raise RuntimeError(f"Rollback image changed: {service}")
+        else:
+            expected["api"] = self.run("docker", "image", "inspect", "-f", "{{.Id}}", images["api"], capture=True)
+            expected["web"] = self.run("docker", "image", "inspect", "-f", "{{.Id}}", images["web"], capture=True)
+            expected["worker"] = expected["api"]
+        return expected
+
+    def assert_running_images(self, images):
+        if self.running_ids() != self.expected_ids(images):
+            raise RuntimeError("Running images differ from recorded deployment; reconcile before continuing")
+
+    def baseline(self):
+        ids = self.running_ids()
+        current = self.state.get("current")
+        # First adoption may legitimately have two separate source builds. Once
+        # managed, refuse drift; a GHCR release must share the API image.
+        if current and ids != self.expected_ids(current):
+            raise RuntimeError("Running images differ from recorded deployment; reconcile before adoption")
         tag = stamp().lower()
-        old = {"commit": self.state.get("current", {}).get("commit", "local-baseline")}
-        for service in ("api", "web"):
+        old = {"commit": (current or {}).get("commit", "local-baseline"), "image_ids": ids}
+        for service in SERVICES:
             old[service] = f"kazy-rollback-{self.project}-{service}:{tag}"
             self.run("docker", "image", "tag", ids[service], old[service])
+        self.expected_ids(old)
         return old
 
     def read_release(self):
@@ -145,7 +188,8 @@ class Agent:
         """Restore into new DB; atomically swap names, preserving failed DB."""
         meta = pending["backup"]
         path = self.directory / meta["file"]
-        if path.parent != self.directory or digest(path) != meta["sha256"]:
+        if (path.parent != self.directory or path.is_symlink()
+                or path.stat().st_size != meta["bytes"] or digest(path) != meta["sha256"]):
             raise RuntimeError("Backup checksum mismatch")
         token = pending["token"]
         if not re.fullmatch(r"[a-f0-9]{16}", token):
@@ -172,12 +216,15 @@ class Agent:
         print(f"Original database retained as {quarantine}", flush=True)
 
     def start(self, images):
+        # Validate all old references before restarting; tags cannot silently drift.
+        self.expected_ids(images)
         # Never recreate DB or pull a mutable Postgres tag during deployment.
         self.dc("up", "-d", "--no-deps", "--no-build", "--pull", "never", "--wait",
                 "--wait-timeout", "180", "api", images=images)
         self.dc("up", "-d", "--no-deps", "--no-build", "--pull", "never", "--wait",
                 "--wait-timeout", "180", "worker", "web", images=images)
         self.verify()
+        self.assert_running_images(images)
 
     def rollback(self):
         pending = self.state.get("pending")
@@ -189,6 +236,8 @@ class Agent:
             pending = dict(old, candidate=self.state["current"])
             self.state["pending"] = pending
             self.record()
+        # Fail before any data change if rollback images are missing or retagged.
+        self.expected_ids(pending["old"])
         self.dc("stop", *SERVICES)
         self.restore(pending)
         self.start(pending["old"])
@@ -226,6 +275,8 @@ class Agent:
         if self.state.get("pending"):
             raise RuntimeError("Interrupted deployment/rollback. Run --rollback after inspection.")
         self.verify()
+        if self.state.get("current"):
+            self.assert_running_images(self.state["current"])
         day = datetime.now(timezone.utc).date().isoformat()
         if self.state.get("backup_day") != day:
             self.backup("daily")

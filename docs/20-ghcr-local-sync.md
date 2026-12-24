@@ -2,8 +2,8 @@
 
 ## Fluxo
 
-- Push em `develop` (ou, temporariamente, `feature/ghcr-local-sync`) testa a integração e a recuperação antes de publicar Development.
-- Push em `staging` exige também o workflow de fiabilidade, teste de carga, backup/restore e auditoria de dependências. Uma falha impede a mudança do canal. A auditoria do Sprint 6 tem vulnerabilidades pendentes; não desactivar este controlo.
+- Push em `develop` (ou, temporariamente, `feature/ghcr-local-sync`) testa a integração, a recuperação, o desempenho e a auditoria de dependências antes de publicar Development.
+- Push em `staging` exige os mesmos controlos; ambos os canais falham fechados. A auditoria do Sprint 6 identificou vulnerabilidades; o PR #11 actualiza as dependências e mantém a auditoria Python e npm, além de auditar as versões realmente instaladas na imagem API antes de actualizar o ponteiro.
 - As imagens Linux amd64 da API/worker e do frontend/admin são publicadas em `ghcr.io/sornu87/kazy-api` e `ghcr.io/sornu87/kazy-web`, etiquetadas por commit. O workflow testa as imagens por digest, depois publica `kazy-release:development` ou `kazy-release:staging` com ambos os digests. O agente nunca executa a imagem do manifesto, apenas lê o JSON.
 - Não há runner privilegiado, webhook público ou porta Docker exposta. O Windows consulta o GHCR a cada 5 minutos se o utilizador estiver autenticado e o Docker Desktop estiver activo. Os canais não são produção.
 
@@ -32,7 +32,7 @@ Se a política de execução Windows bloquear o script, usar a política de scri
 
 ## Operação, backup e rollback
 
-- Antes de cada actualização: verificar serviços existentes, guardar referências locais das imagens anteriores, descarregar as novas imagens, parar web/worker/API, criar dump PostgreSQL e registar SHA-256 e tamanho. Não actualizar nem recriar o Postgres. O dump só é aceite se `pg_restore --list` passar.
+- Antes de cada actualização: verificar serviços existentes, guardar referências locais e IDs exactos das três imagens anteriores (API, worker e web), descarregar as novas imagens, parar web/worker/API, criar dump PostgreSQL e registar SHA-256 e tamanho. Não actualizar nem recriar o Postgres. O dump só é aceite se `pg_restore --list` passar. No rollback são verificados tamanho, SHA-256 e IDs das imagens antes da recuperação. Instalações legadas podem ter builds API/worker distintos; preservam-se ambos sem reconstruir ou trocar serviços antes do backup. Após adopção, divergência face ao estado registado bloqueia a sincronização; uma release GHCR não aceita um worker separado.
 - Uma cópia diária consistente é criada mesmo se o GHCR estiver inacessível, desde que o stack esteja saudável. Diretório `local-data/ghcr/<project>/` contém backups, manifesto, estado e logs. A retenção é intencionalmente manual: monitorizar espaço e copiar dumps + chaves .env separadamente para armazenamento externo cifrado. Nunca publicar estes ficheiros no GitHub. O dump não substitui recuperação de chaves, ficheiros ou DR off-site.
 - Iniciar API nova, aguardar readiness, depois worker/web e verificar admin e gateway. Em caso de falha, restaurar dump num DB novo, trocar nomes numa única transacção, conservar o DB que falhou em `kazy_failed_<token>`, iniciar imagens anteriores e bloquear o candidato. Se o rollback falhar, parar e investigar; estado pendente e backup ficam preservados. Não se elimina a base de dados original.
 - **Rollback manual tem impacto de dados:** repõe o snapshot anterior à actualização. Escritas posteriores ficam no DB de quarentena, não são automaticamente mescladas. Fazer manutenção fora de uso e avisar utilizadores. Não usar com dados reais/produção.
@@ -54,6 +54,10 @@ powershell -File scripts/install-ghcr-sync.ps1
 
 ## Promoção e segurança
 
-Criar/proteger as branches `develop` e `staging` após revisão dos PRs anteriores. Promover por PR de develop para staging, incluindo a correção das vulnerabilidades. Restringir quem pode escrever nestas branches e alterar os workflows (uma imagem publicada pode executar código local no container). A branch transitória de bootstrap deve deixar de publicar quando develop assumir. Os testes de CI descartam somente os seus próprios volumes. A publicação de Development é para ambiente local sandbox, não constitui aprovação de segurança. O canal Staging permanece inalterado se o audit falhar. Packages não devem ser tornados públicos.
+Criar/proteger as branches `develop` e `staging` após revisão dos PRs anteriores. Promover por PR de develop para staging, incluindo a correção das vulnerabilidades e checks aprovados. Restringir quem pode escrever nestas branches e alterar os workflows (uma imagem publicada pode executar código local no container). A branch transitória de bootstrap deve deixar de publicar quando develop assumir. Os testes de CI descartam somente os seus próprios volumes. A publicação de Development é para ambiente local sandbox, não constitui aprovação de segurança. Tanto Development como Staging permanecem inalterados se a auditoria falhar. O workflow PR testa sem publicar; só pushes nas branches permitidas publicam. O ponteiro é lido novamente do GHCR e comparado com os digests e o commit publicados. Packages não devem ser tornados públicos.
 
 A sincronização não instala Docker nem liga o computador quando está desligado. Não altera a configuração local nem actualiza automaticamente a topologia Compose. API e web são publicados para x64; ARM64 requer build e testes adicionais.
+
+## Correcção PR #11
+
+A primeira execução falhou porque o Compose construiu imagens API/worker independentes. O ensaio CI cria um worker legado inequivocamente distinto, executa uma versão candidata com API/worker comuns, injecta uma falha pós-arranque e confirma o rollback das três imagens originais, os dados restaurados, os dados de quarentena e o mesmo container PostgreSQL. A auditoria Python exigiu cryptography >=50.0.0 e DRF >=3.18.2; actualizaram-se para versões corrigidas. A auditoria npm também foi mantida, com overrides transitivos dirigidos e Node 22+ para desenvolvimento móvel.

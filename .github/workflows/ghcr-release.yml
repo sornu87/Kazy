@@ -2,16 +2,17 @@ name: Kazy GHCR local deployment
 on:
   push:
     branches: [develop, staging, feature/ghcr-local-sync]
+  pull_request:
+    branches: [develop, staging, feature/sprint-6-reliability]
 permissions:
   contents: read
 concurrency:
-  group: ghcr-channel-${{ github.ref == 'refs/heads/staging' && 'staging' || 'development' }}
+  group: ghcr-channel-${{ github.event_name == 'pull_request' && github.ref || (github.ref == 'refs/heads/staging' && 'staging' || 'development') }}
   cancel-in-progress: false
 jobs:
   integration:
     uses: ./.github/workflows/integration.yml
   reliability:
-    if: github.ref == 'refs/heads/staging'
     uses: ./.github/workflows/reliability.yml
   agent-tests:
     runs-on: ubuntu-latest
@@ -27,15 +28,17 @@ jobs:
           python scripts/init-staging.py
           docker compose -p kazy-staging --env-file .env.staging -f compose.yaml -f compose.staging.yaml up -d --build --wait --wait-timeout 180
           python scripts/tests/docker-rollback.py
+      - name: Collect disposable rehearsal logs
+        if: failure()
+        run: docker compose -p kazy-staging --env-file .env.staging -f compose.yaml -f compose.staging.yaml logs --no-color --tail 100
       - if: always()
         run: docker compose -p kazy-staging --env-file .env.staging -f compose.yaml -f compose.staging.yaml down -v
   publish:
     needs: [integration, reliability, agent-tests]
     if: >-
-      always() && !cancelled() && needs.integration.result == 'success' &&
-      needs.agent-tests.result == 'success' &&
-      ((github.ref == 'refs/heads/staging' && needs.reliability.result == 'success') ||
-       (github.ref != 'refs/heads/staging' && needs.reliability.result == 'skipped'))
+      always() && !cancelled() && github.event_name == 'push' &&
+      needs.integration.result == 'success' && needs.agent-tests.result == 'success' &&
+      needs.reliability.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     permissions:
@@ -91,6 +94,13 @@ jobs:
           curl -fsS http://127.0.0.1:8080/ >/dev/null
           curl -fsS http://127.0.0.1:8080/admin/ >/dev/null
           docker compose -f compose.yaml -f compose.ghcr.yaml exec -T api python manage.py test tests
+      - name: Check dependencies of the actual API image
+        env:
+          KAZY_API_IMAGE: ${{ steps.names.outputs.base }}-api@${{ steps.api.outputs.digest }}
+        run: |
+          docker run --rm --entrypoint python "$KAZY_API_IMAGE" -m pip list --format freeze > /tmp/kazy-api-requirements.txt
+          python -m pip install pip-audit
+          python -m pip_audit -r /tmp/kazy-api-requirements.txt --no-deps
       - name: Publish atomic release pointer last
         env:
           BASE: ${{ steps.names.outputs.base }}
@@ -109,6 +119,25 @@ jobs:
           PY
           printf 'FROM scratch\nCOPY release.json /release.json\n' > /tmp/kazy-release/Dockerfile
           docker buildx build --platform linux/amd64 --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --tag "$BASE-release:$CHANNEL" --push /tmp/kazy-release
+      - name: Verify published release pointer by pulling it from GHCR
+        env:
+          CHANNEL: ${{ steps.names.outputs.channel }}
+          API_DIGEST: ${{ steps.api.outputs.digest }}
+          WEB_DIGEST: ${{ steps.web.outputs.digest }}
+          BASE: ${{ steps.names.outputs.base }}
+        run: |
+          python - <<'PY'
+          import importlib.util, os
+          spec = importlib.util.spec_from_file_location("sync", "scripts/sync-ghcr.py")
+          sync = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(sync)
+          e = os.environ
+          channel = e["CHANNEL"]
+          project = "kazy-staging" if channel == "staging" else "kazy"
+          release = sync.Agent(channel, project).read_release()
+          assert release == {"commit": e["GITHUB_SHA"], "api": e["BASE"]+"-api@"+e["API_DIGEST"], "web": e["BASE"]+"-web@"+e["WEB_DIGEST"]}
+          print("Verified GHCR release pointer:", release)
+          PY
       - name: Clean disposable runner stack
         if: always()
         env:
