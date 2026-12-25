@@ -34,7 +34,7 @@ def main():
         if re.search(r"\bRegister-ScheduledTask\b", (ROOT / name).read_text(), re.I):
             raise SystemExit("Unattended registration is suspended")
     subprocess.run(["git", "diff", "--check", "HEAD^", "HEAD"], cwd=ROOT, check=True)
-        print("Security invariants verified.")
+    print("Security invariants verified.")
 
 
 if __name__ == "__main__":
