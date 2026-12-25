@@ -1,0 +1,76 @@
+name: Build Kazy Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/ghcr-local-sync]
+    paths:
+      - 'mobile-app/**'
+      - 'scripts/security-gate.py'
+      - '.github/workflows/android-apk.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  android-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: mobile-app
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile-app/package-lock.json
+
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Verify Expo dependencies and app tests
+        run: |
+          npx expo install --check
+          npm test
+          npm audit --omit=dev --audit-level=high
+
+      - name: Run repository security invariants
+        working-directory: .
+        run: |
+          python3 scripts/security-gate.py
+          sudo apt-get update
+          sudo apt-get install -y clamav clamav-freshclam
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam
+          git archive --format=tar HEAD > "$RUNNER_TEMP/kazy-source.tar"
+          mkdir "$RUNNER_TEMP/kazy-scanned-source"
+          tar -xf "$RUNNER_TEMP/kazy-source.tar" -C "$RUNNER_TEMP/kazy-scanned-source"
+          clamscan --recursive --infected --alert-encrypted=yes "$RUNNER_TEMP/kazy-scanned-source"
+
+      - name: Generate native Android project
+        run: npx expo prebuild --platform android --non-interactive --no-install
+
+      - name: Build installable debug APK
+        working-directory: mobile-app/android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --stacktrace assembleDebug
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          sha256sum app/build/outputs/apk/debug/app-debug.apk | tee app/build/outputs/apk/debug/SHA256SUMS.txt
+
+      - name: Upload Kazy APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Kazy-Android-APK
+          path: |
+            mobile-app/android/app/build/outputs/apk/debug/app-debug.apk
+            mobile-app/android/app/build/outputs/apk/debug/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
