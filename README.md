@@ -65,8 +65,10 @@ Aceda a [http://localhost:8080/admin/](http://localhost:8080/admin/) após recon
 
 Notificações, avaliações, reclamações, monitorização, backups com restore de teste e staging local isolado. Ver [Sprint 6](docs/19-sprint-6.md) e [APIs](contracts/sprint6-api.md). Sem entrega push ou pagamentos reais por defeito.
 
-## Sincronização Docker/GHCR — suspensão de segurança
+## Sincronização Docker/GHCR
 
-Não activar qualquer sincronização ou deployment enquanto o incidente Defender não estiver encerrado. Ver [Security Hardening](docs/22-security-hardening.md).
+## Sincronização Docker/GHCR
+
+O incidente Defender foi encerrado como falso positivo. Ver [registo do incidente](docs/incidents/defender-wacatac.md). A sincronização e o deployment continuam sujeitos às verificações pendentes em [Security Hardening](docs/22-security-hardening.md).
 
 Consulte [20-ghcr-local-sync.md](docs/20-ghcr-local-sync.md) para canais, instalação Windows, backups e rollback.
