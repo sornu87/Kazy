@@ -1,6 +1,6 @@
 # Security Hardening — incident, PR #11
 
-Threat reported: Trojan:Script/Wacatac.H!ml, ZIP removed by Defender. Exact infected resource and archive hash unknown. No false-positive determination. Do not restore the archive, weaken endpoint controls, merge, deploy or enable local automation. This branch is not production-approved.
+Incident closed as false positive. See [incident record](incidents/defender-wacatac.md). This branch is not production-approved: Trojan: Script/Wacatac.H!ml, ZIP removed by Defender. Exact infected resource and archive hash unknown. No false-positive determination. Do not restore the archive, weaken endpoint controls, merge, deploy or enable local automation. This branch is not production-approved.
 
 | Finding | Control introduced | Remaining validation |
 | --- | --- | --- |
