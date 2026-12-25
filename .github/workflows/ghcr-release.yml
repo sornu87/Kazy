@@ -258,7 +258,17 @@ jobs:
         env:
           KAZY_API_IMAGE: ${{ steps.names.outputs.base }}-api@${{ steps.api.outputs.digest }}
         run: |
-          docker run --rm --entrypoint python "$KAZY_API_IMAGE" -m pip list --format freeze > /tmp/kazy-api-requirements.txt
+          docker run --rm --network none --entrypoint python "$KAZY_API_IMAGE" -c 'import importlib.metadata as m; print("\n".join(sorted(d.metadata["Name"]+"=="+d.version for d in m.distributions())))' > /tmp/kazy-api-requirements.txt
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          normalize = lambda name: re.sub(r"[-_.]+","-",name).lower()
+          expected = {normalize(name): version for line in Path("backend/requirements-alpine.lock").read_text().splitlines() if line and not line.startswith("#") for name,version in [line.split(" --hash=",1)[0].split("==",1)]}
+          expected.pop("pip")  # build-only installer removed from runtime
+          actual = {normalize(name): version for line in Path("/tmp/kazy-api-requirements.txt").read_text().splitlines() if line for name,version in [line.split("==",1)]}
+          assert actual == expected, (expected, actual)
+          print("Exact runtime dependency inventory matches the reviewed lock minus build-only pip")
+          PY
           python -m pip install pip-audit==2.10.1
           python -m pip_audit -r /tmp/kazy-api-requirements.txt --no-deps
       - name: Attest API image

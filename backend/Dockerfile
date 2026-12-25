@@ -11,7 +11,9 @@ COPY requirements-alpine.lock .
 RUN python -m pip --isolated install --index-url https://pypi.org/simple --no-cache-dir --only-binary=:all: --require-hashes -r requirements-alpine.lock \
     && python -m pip uninstall -y setuptools \
     && python -m pip check \
-    && python -c "import importlib.util; assert importlib.util.find_spec('setuptools') is None"
+    && python -m pip uninstall -y pip \
+    && rm -rf /usr/local/lib/python3.12/ensurepip \
+    && python -c "import importlib.util; assert all(importlib.util.find_spec(p) is None for p in ('setuptools', 'pip', 'ensurepip'))"
 COPY . .
 RUN addgroup -S -g 10001 kazy && adduser -S -D -u 10001 -G kazy kazy && chown -R kazy:kazy /app
 USER kazy
