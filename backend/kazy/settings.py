@@ -41,6 +41,14 @@ INSTALLED_APPS = [
     "corsheaders",
     "market",
 ]
+TEMPLATES = [
+    {
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "APP_DIRS": True,
+        "OPTIONS": {"context_processors": ["django.template.context_processors.request"]},
+        
+    }
+]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "market.middleware.ApiPrivacyHeaders",
