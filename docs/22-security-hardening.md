@@ -1,4 +1,4 @@
-# Security Hardening — incident hold, PR #11
+# Security Hardening — incident, PR #11
 
 Threat reported: Trojan:Script/Wacatac.H!ml, ZIP removed by Defender. Exact infected resource and archive hash unknown. No false-positive determination. Do not restore the archive, weaken endpoint controls, merge, deploy or enable local automation. This branch is not production-approved.
 
