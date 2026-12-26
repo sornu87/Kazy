@@ -56,7 +56,9 @@ jobs:
           clamscan --recursive --infected --alert-encrypted=yes "$RUNNER_TEMP/kazy-scanned-source"
 
       - name: Generate native Android project
-        run: npx expo prebuild --platform android --non-interactive --no-install
+        run: |
+          export NODE_OPTIONS="--require=$GITHUB_WORKSPACE/mobile-app/scripts/tar-legacy-stream-compat.cjs"
+          CI=1 npx expo prebuild --platform android --no-install
 
       - name: Build installable debug APK
         working-directory: mobile-app/android
