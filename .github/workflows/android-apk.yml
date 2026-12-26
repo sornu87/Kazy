@@ -8,6 +8,7 @@ on:
       - 'mobile-app/**'
       - 'scripts/security-gate.py'
       - '.github/workflows/android-apk.yml'
+      - '.github/workflows/android-apk.yml'
 
 permissions:
   contents: read
