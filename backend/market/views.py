@@ -51,6 +51,8 @@ def providers(request):
 @api_view(["GET"])
 def provider_detail(request,pk):
     return Response(provider_data(get_object_or_404(Provider,pk=pk,approved=True,user__is_active=True,user__profile__phone_verified=True)))
+@api_view(["GET"])
+def my_provider(request): require(request.user,"provider"); p=get_object_or_404(Provider,user=request.user); return Response({"description":p.description,"categories":[{"id":c.pk,"name":c.name} for c in p.categories.order_by("id")]})
 @api_view(["GET","PATCH"])
 def availability(request):
     require(request.user,"provider")

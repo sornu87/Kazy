@@ -79,3 +79,18 @@ class MarketTests(APITestCase):
         from market.models import Quote
         self.login();d=self.create_inputs();Quote.objects.filter(pk=d["quote_id"]).update(expires_at=timezone.now()-timedelta(seconds=1))
         self.assertEqual(self.create(d).status_code,409)
+    def test_my_provider_profile_is_scoped(self):
+        from market.models import Provider
+        self.assertEqual(self.client.get("/api/v1/me/provider").status_code,401)
+        self.login()
+        self.assertEqual(self.client.get("/api/v1/me/provider").status_code,403)
+        self.login("+258840000002")
+        provider=Provider.objects.get(user__username="+258840000002")
+        provider.description="Persisted profile"
+        provider.save(update_fields=["description"])
+        r=self.client.get("/api/v1/me/provider")
+        self.assertEqual(r.status_code,200)
+        self.assertEqual(r.data["description"],"Persisted profile")
+        self.assertEqual(r.data["categories"],[{"id":c.pk,"name":c.name} for c in provider.categories.order_by("id")])
+        provider.categories.clear()
+        self.assertEqual(self.client.get("/api/v1/me/provider").data["categories"],[])
