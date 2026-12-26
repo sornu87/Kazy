@@ -15,6 +15,12 @@ class DeploymentTests(TestCase):
             self.assertEqual(response.status_code, 503)
             self.assertEqual(response.json(), {"status": "unavailable"})
 
+    def test_readiness_html(self):
+        response = self.client.get("/api/v1/ready", HTTP_ACCEPT="text/html")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response["Content-Type"].startswith("text/html"))
+        self.assertContains(response, "kazy-api")
+
     @override_settings(DEBUG=True,KAZY_SMS_BACKEND="development",KAZY_DEV_OTP=True)
     def test_seed_only_empty_database(self):
         with patch.dict("os.environ",{"KAZY_DEMO_PASSWORD":"test-local-seed-123"}):

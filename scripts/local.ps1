@@ -64,20 +64,11 @@ function Start-Stack {
     if ($OpenBrowser) { Start-Process $url }
 }
 function Backup-Database {
-    Invoke-Docker compose up -d --wait --wait-timeout 120 db
-    $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
-    $id = [Guid]::NewGuid().ToString("N").Substring(0,8)
-    $remote = "/tmp/kazy-$stamp-$id.dump"
-    $local = Join-Path "local-data" "kazy-$stamp-$id.dump"
-    New-Item -ItemType Directory -Force "local-data" | Out-Null
-    try {
-        Invoke-Docker compose exec -T db pg_dump -U kazy_dev -d kazy_dev -Fc -f $remote
-        Invoke-Docker compose cp "db:${remote}" $local
-        Write-Host "Database backup: $local (protect this file and retain the .env key separately)."
-    } finally {
-        Invoke-Docker compose exec -T db rm -f $remote
-    }
+    throw "Legacy plaintext backup retired. Use reviewed encrypted backup tooling only after incident clearance."
 }
+
+if ($Action -eq "Update") { throw "Legacy update is suspended pending security clearance." }
+if ($Action -eq "Backup") { Backup-Database }
 
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { throw "Install Docker Desktop/Compose first." }
 Invoke-Docker info --format "{{.ServerVersion}}"
@@ -87,14 +78,7 @@ if (-not (Test-Path ".env")) { throw "No .env found. Run -Action Up first." }
 
 switch ($Action) {
     "Up" { Start-Stack }
-    "Update" {
-        $changes = & git status --porcelain
-        if ($LASTEXITCODE -ne 0 -or $changes) { throw "Commit or stash tracked/untracked source changes before updating." }
-        Backup-Database
-        & git pull --ff-only
-        if ($LASTEXITCODE -ne 0) { throw "Git pull failed; local stack has not been rebuilt." }
-        Start-Stack
-    }
+    "Update" { throw "Legacy update is suspended." }
     "Status" { Invoke-Docker compose ps }
     "Test" {
         Invoke-Docker compose exec -T api python manage.py check

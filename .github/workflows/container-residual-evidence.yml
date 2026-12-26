@@ -1,0 +1,39 @@
+name: Inspect residual setuptools evidence
+on:
+  push:
+    branches: [feature/ghcr-local-sync]
+    paths: ['.github/workflows/container-residual-evidence.yml']
+permissions:
+  contents: read
+  packages: read
+jobs:
+  exact-image-evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Inspect exact previously scanned image without executing it
+        env:
+          IMAGE: ghcr.io/sornu87/kazy-api@sha256:32c7a1b673145d092efc466fdad14ee2c90470e459f8e54079cdb48bec363c93
+        run: |
+          docker pull "$IMAGE"
+          cid=$(docker create --entrypoint /unused "$IMAGE")
+          trap 'docker rm "$cid" >/dev/null' EXIT
+          docker cp "$cid:/usr/local/lib/python3.12/site-packages/pip/_vendor/bom.cdx.json" "$RUNNER_TEMP/pip-bom.json"
+          docker export "$cid" -o "$RUNNER_TEMP/api-filesystem.tar"
+          python - <<'PY'
+          import json, os, pathlib, tarfile
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])
+          bom=json.loads((root/'pip-bom.json').read_text())
+          print("Pip embedded SBOM setuptools entries:", [
+              {"name": c.get("name"), "version": c.get("version")}
+              for c in bom.get("components", []) if c.get("name")=="setuptools"])
+          with tarfile.open(root/'api-filesystem.tar') as archive:
+              candidates=[m.name for m in archive if '/site-packages/setuptools/' in m.name or '/site-packages/setuptools-' in m.name or '/site-packages/pkg_resources/' in m.name]
+          print("Actual setuptools/pkg_resources runtime file entries:",len(candidates))
+          print("Inventory is diagnostic only; no scan exemption or release approval.")
+          PY

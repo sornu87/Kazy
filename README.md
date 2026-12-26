@@ -49,7 +49,7 @@ Consulte [guia Sprint 2](docs/14-sprint-2.md) e [contrato implementado](contract
 ## Run Kazy locally with Docker (Windows)
 Install Docker Desktop (Linux containers) and Git. On the Docker development branch, run:
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\local.ps1 -Action Up -OpenBrowser
+powershell -NoProfile -File .\scripts\local.ps1 -Action Up -OpenBrowser
 ```
 The full stack opens at **http://127.0.0.1:8080** (Expo Web, Nginx, Django, PostgreSQL). Local fictional OTP, generated secrets, one-time seed and persistent database. [Local operations and automated CI/CD guide](docs/16-local-docker-devops.md). No Node.js or Python required on the host.
 
@@ -64,3 +64,11 @@ Aceda a [http://localhost:8080/admin/](http://localhost:8080/admin/) após recon
 ## Sprint 6 — Fiabilidade e engagement
 
 Notificações, avaliações, reclamações, monitorização, backups com restore de teste e staging local isolado. Ver [Sprint 6](docs/19-sprint-6.md) e [APIs](contracts/sprint6-api.md). Sem entrega push ou pagamentos reais por defeito.
+
+## Sincronização Docker/GHCR
+
+## Sincronização Docker/GHCR
+
+O incidente Defender foi encerrado como falso positivo. Ver [registo do incidente](docs/incidents/defender-wacatac.md). A sincronização e o deployment continuam sujeitos às verificações pendentes em [Security Hardening](docs/22-security-hardening.md).
+
+Consulte [20-ghcr-local-sync.md](docs/20-ghcr-local-sync.md) para canais, instalação Windows, backups e rollback.

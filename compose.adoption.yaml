@@ -1,0 +1,19 @@
+# Quarantine configuration for explicit legacy adoption; no real integrations.
+services:
+  api:
+    environment: &safe
+      KAZY_PUSH_MODE: disabled
+      KAZY_EXPO_ACCESS_TOKEN: ""
+      KAZY_SMS_BACKEND: disabled
+      KAZY_DEV_OTP: "0"
+      KAZY_SEED_DEMO: "0"
+      KAZY_SIGNUP_ENABLED: "0"
+      KAZY_FINANCE_SANDBOX: "0"
+      TWILIO_ACCOUNT_SID: ""
+      TWILIO_API_KEY_SID: ""
+      TWILIO_API_KEY_SECRET: ""
+      TWILIO_MESSAGING_SERVICE_SID: ""
+  worker:
+    environment: *safe
+    # Do not even drain/mark existing outbox records while in quarantine.
+    command: ["python", "-c", "import time; time.sleep(10**9)"]
