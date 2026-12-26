@@ -32,6 +32,17 @@ class IdentityTests(APITestCase):
     def login(self,phone="840000011",password="test-identity-123"):
         r=self.check(self.begin(phone,password=password));self.assertEqual(r.status_code,200,r.data)
         self.client.credentials(HTTP_AUTHORIZATION="Bearer "+r.data["access"]);return r.data
+    def test_registration_email(self):
+        ch=self.begin("+258840000019","register")
+        extra={"name":"Email Test","role":"client","password":"test-identity-123","consent":True}
+        bad=self.check(ch,email="invalid",**extra)
+        self.assertEqual(bad.status_code,400)
+        r=self.check(ch,email="test@example.com",**extra)
+        self.assertEqual(r.status_code,201,r.data)
+        self.assertEqual(r.data["user"]["email"],"test@example.com")
+        self.assertEqual(get_user_model().objects.get(pk=r.data["user"]["id"]).email,"test@example.com")
+        login=self.login("+258840000019")
+        self.assertEqual(login["user"]["email"],"test@example.com")
     def test_password_alone_and_old_token_denied(self):
         self.begin()
         self.assertEqual(self.client.get("/api/v1/me").status_code,401)

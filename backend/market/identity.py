@@ -25,7 +25,7 @@ def user_data(u):
     p=u.profile
     provider=getattr(u,"provider",None)
     v=getattr(provider,"verification",None)
-    return {"id":u.id,"name":u.first_name,"phone":u.username,"role":p.role,"verified":p.phone_verified,"provider_id":provider.pk if provider else None,"verification_status":v.status if v else ("PENDING" if provider else None)}
+    return {"id":u.id,"name":u.first_name,"email":u.email,"phone":u.username,"role":p.role,"verified":p.phone_verified,"provider_id":provider.pk if provider else None,"verification_status":v.status if v else ("PENDING" if provider else None)}
 class Begin(serializers.Serializer):
     phone=serializers.RegexField(PHONE)
     purpose=serializers.ChoiceField(choices=["register","login","recovery"])
@@ -34,6 +34,7 @@ class Verify(serializers.Serializer):
     challenge_id=serializers.UUIDField()
     code=serializers.RegexField(r"^[0-9]{6}$")
     name=serializers.CharField(max_length=100,required=False)
+    email=serializers.EmailField(required=False,allow_blank=True,max_length=254)
     role=serializers.ChoiceField(choices=["client","provider"],required=False)
     consent=serializers.BooleanField(required=False)
     password=serializers.CharField(min_length=10,max_length=128,required=False,write_only=True)
@@ -112,7 +113,7 @@ def otp_verify(request):
             u=get_user_model().objects.select_for_update().filter(username=c.phone).first()
             if c.purpose=="register":
                 if u:return result("Não foi possível concluir o registo.",409)
-                u=get_user_model().objects.create_user(username=c.phone,first_name=d["name"],password=d["password"])
+                u=get_user_model().objects.create_user(username=c.phone,first_name=d["name"],email=d.get("email",""),password=d["password"])
                 Profile.objects.create(user=u,role=d["role"],phone_verified=True,consent_version="v1",consent_at=now)
                 if d["role"]=="provider":
                     p=Provider.objects.create(id="provider-"+secrets.token_hex(8),user=u,name=d["name"],description="Profissional em verificação",image="provider",thumb="provider",available=False)

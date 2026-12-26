@@ -4548,7 +4548,12 @@
           "code": {
             "type": "string",
             "pattern": "^[0-9]{6}$"
-          }
+          },
+          "name": {"type": "string", "maxLength": 100},
+          "email": {"type": "string", "maxLength": 254},
+          "role": {"type": "string", "enum": ["client", "provider"]},
+          "password": {"type": "string", "minLength": 10, "maxLength": 128},
+          "consent": {"type": "boolean"}
         },
         "additionalProperties": false,
         "required": [
